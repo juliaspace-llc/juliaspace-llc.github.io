@@ -475,7 +475,7 @@ sorryIn.addEventListener('keydown', e => {
 function forgiven(){
   sorryIn.blur(); deadP.classList.add('fade');
   setTimeout(() => { deadH.textContent = 'Apology accepted.'; deadP.textContent = 'Let me pull myself together\u2026'; deadP.classList.remove('fade'); sorryIn.style.visibility = 'hidden'; }, 400);
-  setTimeout(rebuild, 2600);
+  setTimeout(rebuild, 4500);
 }
 function rebuild(){
   hits = 0; run++; cancelAnimationFrame(raf);
@@ -491,30 +491,30 @@ function rebuild(){
   const img = o.getImageData(0, 0, W, H).data, gap = 3, ps = [];
   for (let y = 0; y < H; y += gap) for (let x = 0; x < W; x += gap) if (img[(y * W + x) * 4 + 3] > 128){
     const a = Math.random() * 6.283, R0 = Math.hypot(W, H) * (.08 + Math.random() * .42);
-    ps.push({tx: x, ty: y, sx: W / 2 + Math.cos(a) * R0, sy: H / 2 + Math.sin(a) * R0, dl: Math.random() * .35, sw: (Math.random() - .5) * 2});
+    ps.push({tx: x, ty: y, sx: W / 2 + Math.cos(a) * R0, sy: H / 2 + Math.sin(a) * R0, dl: Math.random() * .5, sw: (Math.random() - .5) * 2});
   }
   const heal = document.createElement('canvas'); heal.id = 'heal'; document.body.appendChild(heal);
-  dead.style.transition = 'opacity 2.6s ease, visibility 0s linear 2.6s'; dead.classList.remove('on'); deadIn.style.transition = 'opacity .6s ease'; deadIn.style.opacity = 0;
-  const ink = getComputedStyle(document.body).getPropertyValue('--ink').trim(), T = still ? 1 : 3400;
+  dead.style.transition = 'opacity 5s ease, visibility 0s linear 5s'; dead.classList.remove('on'); deadIn.style.transition = 'opacity .6s ease'; deadIn.style.opacity = 0;
+  const ink = getComputedStyle(document.body).getPropertyValue('--ink').trim(), T = still ? 1 : 8000;
   let t0 = 0;
   const step = now => {
     if (!t0) t0 = now;
     const t = Math.min(1, (now - t0) / T), g = fit(heal);
-    g.fillStyle = (now - t0) < 1300 ? '#f1f0ec' : ink;
+    g.fillStyle = (now - t0) < 2500 ? '#f1f0ec' : ink;
     for (const q of ps){
-      const k = Math.max(0, Math.min(1, (t - q.dl) / (1 - q.dl))), e = 1 - Math.pow(1 - k, 3), wob = Math.sin(k * Math.PI) * 40 * q.sw;
+      const k = Math.max(0, Math.min(1, (t - q.dl) / (1 - q.dl))), e = 1 - Math.pow(1 - k, 3), wob = Math.sin(k * Math.PI) * 70 * q.sw;
       g.globalAlpha = .45 + .55 * k;
       g.fillRect(q.sx + (q.tx - q.sx) * e + wob, q.sy + (q.ty - q.sy) * e - wob * .5, 1.8, 1.8);
     }
     if (t < 1) requestAnimationFrame(step);
     else {
-      chars.forEach(c => { c.style.transition = 'opacity 1s ease'; c.classList.add('on'); }); dot.classList.add('on'); info.classList.add('on');
-      heal.style.transition = 'opacity 1s ease'; heal.style.opacity = 0;
+      chars.forEach(c => { c.style.transition = 'opacity 2s ease'; c.classList.add('on'); }); dot.classList.add('on'); info.classList.add('on');
+      heal.style.transition = 'opacity 2s ease'; heal.style.opacity = 0;
       setTimeout(() => {
         heal.remove(); chars.forEach(c => c.style.transition = ''); dead.style.transition = '';
         deadH.textContent = 'You destroyed me.'; sorryIn.style.visibility = ''; deadIn.style.opacity = ''; destroyed = false; busy = false;
         dir = Math.random() < .5 ? 1 : -1; fly(++run);
-      }, 1100);
+      }, 2200);
     }
   };
   requestAnimationFrame(step);
