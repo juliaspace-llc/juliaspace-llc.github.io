@@ -155,7 +155,7 @@ function fly(id){
   const m = word.getBoundingClientRect(), d = dot.getBoundingClientRect();
   const y0 = m.top + m.height * .52 - sh / 2;
   const x0 = dir > 0 ? -sw - 40 : W + 40, x1 = dir > 0 ? W + 40 : -sw - 40;
-  const dotX = d.left + d.width / 2, T = 1900, k = .62;
+  const dotX = d.left + d.width / 2, T = 4200, k = .55;
   ship.style.opacity = 1;
   document.getElementById('logo').setAttribute('transform', dir > 0 ? '' : 'translate(424 0) scale(-1 1)');
   let t0 = 0, dropped = false;
