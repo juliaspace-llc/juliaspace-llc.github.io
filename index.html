@@ -56,7 +56,10 @@ body{transition:background-color 1.2s ease,color 1.2s ease}
 body.night{--bg:#05070b;--ink:#f1f0ec;--soft:#6f7682}
 canvas.fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;transition:opacity 1.2s ease}
 canvas.fx.on{opacity:1}
-#sky{z-index:0}#leo{z-index:1}
+#sky{z-index:0}#leo{z-index:1}#warp{z-index:0}
+.ring{position:fixed;width:16px;height:16px;margin:-8px 0 0 -8px;border:1.5px solid var(--ink);border-radius:50%;pointer-events:none;z-index:2;animation:ring 2.4s cubic-bezier(.2,.6,.3,1) forwards}
+@keyframes ring{from{transform:scale(.3);opacity:.7}to{transform:scale(18);opacity:0}}
+.mark .ch{display:inline-block}
 main{z-index:1}
 @media (prefers-reduced-motion:reduce){.dot,.panel,.info,.mark{transition:none}.flame{animation:none}}
 </style>
@@ -64,6 +67,7 @@ main{z-index:1}
 <body>
 <canvas class="fx" id="sky" aria-hidden="true"></canvas>
 <canvas class="fx" id="leo" aria-hidden="true"></canvas>
+<canvas class="fx" id="warp" aria-hidden="true"></canvas>
 <main>
   <button class="mark" id="mark" aria-label="JuliaSpace. Play the intro again">
     <span id="word" aria-hidden="true"></span><span class="dot" id="dot" aria-hidden="true">.</span>
@@ -257,11 +261,12 @@ function drawLeo(now){
 }
 /* three fingers, or N: night sky */
 addEventListener('touchstart', e => { if (e.touches.length === 3){ e.preventDefault(); night(); } if (e.touches.length === 4){ e.preventDefault(); constellation(); } }, {passive: false});
-let typed = '';
+let typed = '', nT = 0, lastKey = 0;
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1) return;
   typed = (typed + e.key.toLowerCase()).slice(-3);
-  if (e.key.toLowerCase() === 'n') night();
+  clearTimeout(nT); if (e.key.toLowerCase() === 'n' && Date.now() - lastKey > 700) nT = setTimeout(night, 700);
+  lastKey = Date.now();
   if (typed === 'leo') constellation();
 });
 /* double-click or double-tap the dot: it goes into orbit */
@@ -273,8 +278,98 @@ addEventListener('click', e => {
   fly(++run, e.clientY);
 });
 addEventListener('resize', () => { if (skyOn) makeStars(); });
+
+/* ---- more for the curious ---- */
+const warpC = document.getElementById('warp');
+let warping = false, floating = false, actx = null;
+function warp(){
+  if (warping || still) return; warping = true; warpC.classList.add('on');
+  const W = innerWidth, H = innerHeight, cx = W / 2, cy = H / 2;
+  const ss = Array.from({length: 260}, () => ({a: Math.random() * 6.283, d: Math.random() * 40 + 5, v: Math.random() * .6 + .4}));
+  let t0 = 0;
+  const step = now => {
+    if (!t0) t0 = now;
+    const t = (now - t0) / 1000, g = fit(warpC), sp = t < 1.6 ? t * t * 2 : Math.max(0, 5.1 - (t - 1.6) * 3);
+    g.strokeStyle = getComputedStyle(document.body).getPropertyValue('--ink').trim() || '#111'; g.lineCap = 'round';
+    for (const q of ss){
+      const d0 = q.d; q.d += q.v * (4 + sp * 38); if (q.d > Math.hypot(W, H) / 2){ q.d = Math.random() * 30 + 5; continue; }
+      g.globalAlpha = Math.min(.9, q.d / 300); g.lineWidth = Math.min(2.2, .4 + q.d / 400);
+      g.beginPath(); g.moveTo(cx + Math.cos(q.a) * d0, cy + Math.sin(q.a) * d0); g.lineTo(cx + Math.cos(q.a) * q.d, cy + Math.sin(q.a) * q.d); g.stroke();
+    }
+    if (t < 3.4) requestAnimationFrame(step);
+    else { warpC.classList.remove('on'); setTimeout(() => { fit(warpC); warping = false; }, 1200); }
+  };
+  requestAnimationFrame(step);
+}
+function morse(){
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    let t = actx.currentTime + .05; const u = .085;
+    for (const c of '.--- ...'){
+      if (c === ' '){ t += u * 3; continue; }
+      const o = actx.createOscillator(), v = actx.createGain(), len = c === '.' ? u : u * 3;
+      o.frequency.value = 700; v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(.06, t + .01); v.gain.setValueAtTime(.06, t + len - .01); v.gain.linearRampToValueAtTime(0, t + len);
+      o.connect(v).connect(actx.destination); o.start(t); o.stop(t + len + .02); t += len + u;
+    }
+  } catch (_) {}
+}
+function ping(){
+  const d = dot.getBoundingClientRect(), x = d.left + d.width / 2, y = d.bottom - d.height * .28;
+  for (let i = 0; i < 4; i++) setTimeout(() => {
+    const r = document.createElement('div'); r.className = 'ring'; r.style.left = x + 'px'; r.style.top = y + 'px';
+    document.body.appendChild(r); setTimeout(() => r.remove(), 2600);
+  }, i * 380);
+  morse();
+}
+function zeroG(){
+  if (floating || still) return; floating = true;
+  const W = innerWidth, H = innerHeight;
+  const b = chars.map(c => ({c, x: 0, y: 0, r: 0, vx: (Math.random() - .5) * 1.6, vy: -Math.random() * 1.4 - .2, vr: (Math.random() - .5) * 1.2, home: c.getBoundingClientRect()}));
+  chars.forEach(c => c.style.transition = 'none');
+  let t0 = 0;
+  const step = now => {
+    if (!t0) t0 = now;
+    for (const q of b){
+      q.x += q.vx; q.y += q.vy; q.r += q.vr;
+      const L = q.home.left + q.x, T = q.home.top + q.y;
+      if (L < 10 || L + q.home.width > W - 10) q.vx *= -1;
+      if (T < 10 || T + q.home.height > H - 10) q.vy *= -1;
+      q.c.style.transform = `translate(${q.x}px,${q.y}px) rotate(${q.r}deg)`;
+    }
+    if (now - t0 < 6000) requestAnimationFrame(step);
+    else {
+      chars.forEach(c => { c.style.transition = 'transform 1.6s cubic-bezier(.5,0,.2,1)'; c.style.transform = ''; });
+      setTimeout(() => { chars.forEach(c => c.style.transition = ''); floating = false; }, 1700);
+    }
+  };
+  requestAnimationFrame(step);
+}
+/* keyboard words and the old cheat code */
+const KONAMI = ['ArrowUp','ArrowUp','ArrowDown','ArrowDown','ArrowLeft','ArrowRight','ArrowLeft','ArrowRight','b','a'];
+let kseq = [], words = '';
+addEventListener('keydown', e => {
+  kseq = [...kseq, e.key.length === 1 ? e.key.toLowerCase() : e.key].slice(-10);
+  if (kseq.join() === KONAMI.join()) warp();
+  if (e.key.length !== 1 || e.metaKey || e.ctrlKey || e.altKey) return;
+  words = (words + e.key.toLowerCase()).slice(-6);
+  if (words.endsWith('ping')) ping();
+  if (words.endsWith('julia')) zeroG();
+  if (words.endsWith('warp')) warp();
+});
+/* touch: hold the dot to ping, hold the name to float it, two-finger swipe up to warp */
+let holdT = 0, held = false, swipeY = null;
+const hold = (el, fn) => {
+  el.addEventListener('touchstart', e => { if (e.touches.length !== 1) return; held = false; holdT = setTimeout(() => { held = true; fn(); }, 700); }, {passive: true});
+  ['touchend','touchmove','touchcancel'].forEach(n => el.addEventListener(n, () => clearTimeout(holdT), {passive: true}));
+};
+hold(dot, ping); hold(word, zeroG);
+mark.addEventListener('click', e => { if (held){ e.stopImmediatePropagation(); held = false; } }, true);
+addEventListener('touchstart', e => { swipeY = e.touches.length === 2 ? e.touches[0].clientY : null; }, {passive: true});
+addEventListener('touchend', e => { if (swipeY != null && e.changedTouches[0].clientY - swipeY < -90) warp(); swipeY = null; }, {passive: true});
+/* late-night visitors get one more line */
+{ const h = new Date().getHours(); if (h >= 22 || h < 5){ const n = document.createElement('p'); n.className = 'small'; n.textContent = 'Up late? So are the satellites.'; panel.querySelector('.in').appendChild(n); } }
 console.log('%cJuliaSpace.', 'font:600 28px "EB Garamond",serif');
-console.log('Curious? Try N, type "leo", click the empty sky, or double-click the dot. On a phone: three or four fingers.\nSay hello: josh@juliaspace.com');
+console.log('Curious? Try N, type "leo", click the empty sky, or double-click the dot. On a phone: three or four fingers. There are a few more; old gamers may know one.\nSay hello: josh@juliaspace.com');
 (document.fonts ? document.fonts.ready : Promise.resolve()).then(intro);
 }
 </script>
