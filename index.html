@@ -99,6 +99,18 @@ body.a6 .mark{animation:glitch 1.1s steps(1) infinite}
 #bay svg{width:min(86vw,900px);height:auto;overflow:visible;transition:transform 2.8s cubic-bezier(.55,0,.85,.35)}
 #bay.go svg{transform:translateX(120vw)}
 #bay .bp{transition:opacity 1.8s ease,transform 2s cubic-bezier(.2,.8,.2,1)}
+#game{position:fixed;inset:0;z-index:20;background:#05070b;color:#f1f0ec;opacity:0;visibility:hidden;transition:opacity .8s ease,visibility 0s linear .8s;touch-action:none}
+#game.on{opacity:1;visibility:visible;transition:opacity .8s ease}
+#game canvas{position:absolute;inset:0;width:100%;height:100%}
+#game .hud{position:absolute;left:0;right:0;top:max(14px,env(safe-area-inset-top));display:flex;justify-content:center;gap:clamp(14px,4vw,40px);font-size:clamp(14px,1.6vw,18px);color:#b9b6ae;pointer-events:none;font-variant-numeric:tabular-nums}
+#game .hud b{color:#f1f0ec;font-weight:600}
+#game .card{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;pointer-events:none;background:radial-gradient(ellipse at center,rgba(5,7,11,.82) 30%,rgba(5,7,11,.35) 75%);text-shadow:0 2px 12px #000}
+#game .card div{max-width:30em}
+#game h3{margin:0;font-weight:500;font-size:clamp(36px,6vw,72px);line-height:1.05}
+#game .card p{margin:.8em 0 0;font-size:clamp(17px,2vw,22px);color:#b9b6ae;line-height:1.35}
+#game .card .go{margin-top:1.4em;font-style:italic;color:#f1f0ec;animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+#game .x{position:absolute;top:max(12px,env(safe-area-inset-top));right:14px;width:44px;height:44px;border:0;background:none;color:#f1f0ec;font-size:28px;cursor:pointer;z-index:2}
 #bCap{margin:2.2em 0 0;font-style:italic;font-size:clamp(17px,1.8vw,22px);color:var(--soft);min-height:1.4em;transition:opacity .45s ease}
 main{z-index:1}
 @media (prefers-reduced-motion:reduce){.dot,.panel,.info,.mark{transition:none}.flame{animation:none}}
@@ -112,6 +124,10 @@ main{z-index:1}
 <svg id="cracks" aria-hidden="true"></svg>
 <div class="say" id="say" aria-live="polite"></div>
 <div id="bruise" aria-hidden="true"><i></i></div>
+<div id="game" role="dialog" aria-label="JuliaSpace Relay game"><canvas id="gc"></canvas>
+  <div class="hud"><span>Data <b id="gData">0 MB</b></span><span>Altitude <b id="gAlt">550 km</b></span><span>Shields <b id="gLife">●●●</b></span><span>Best <b id="gBest">0 MB</b></span></div>
+  <div class="card" id="gCard"><div><h3 id="gTitle">JuliaSpace Relay</h3><p id="gText">You fly the last satellite in a low-Earth-orbit network. Catch the blue data packets to keep the world connected, and dodge the debris.</p><p id="gHow">Hold to climb. Let go to sink. Lower orbits fly faster.</p><p class="go" id="gGo">Tap to launch</p></div></div>
+  <button class="x" id="gX" aria-label="Close the game">×</button></div>
 <div id="dead" role="dialog" aria-label="Destroyed"><div id="deadIn"><h2 id="deadH">You destroyed me.</h2><div class="ask"><p id="deadP">Say sorry.</p><input id="sorry" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" aria-label="Your apology"></div></div></div>
 <main>
   <button class="mark" id="mark" aria-label="JuliaSpace. Play the intro again">
@@ -399,6 +415,7 @@ addEventListener('keydown', e => {
   if (words.endsWith('ping')) ping();
   if (words.endsWith('julia')) zeroG();
   if (words.endsWith('warp')) warp();
+  if (words.endsWith('play')) openGame();
 });
 /* touch: hold the dot to ping, hold the name to float it, two-finger swipe up to warp */
 let holdT = 0, held = false, swipeY = null;
@@ -553,7 +570,7 @@ function rebuild(){
 addEventListener('keydown', e => { if (e.key === 'Enter' && !panel.classList.contains('open')){ e.preventDefault(); hit(); } });
 let tapT = 0, lastTap = 0, ptype = 'mouse';
 addEventListener('pointerdown', e => { ptype = e.pointerType; }, true);
-const skip = e => e.target.closest('#info,a,.panel,#dead');
+const skip = e => e.target.closest('#info,a,.panel,#dead,#game');
 addEventListener('click', e => {
   if (skip(e)) return;
   if (held){ held = false; return; }
@@ -575,8 +592,108 @@ addEventListener('dblclick', e => {
   e.preventDefault(); clearTimeout(tapT); tapT = 0; hit(e.clientX, e.clientY);
 });
 dead.addEventListener('click', () => { if (destroyed && dead.classList.contains('on')) sorryIn.focus(); });
+
+/* ---- shake the phone: JuliaSpace Relay ---- */
+const gEl = document.getElementById('game'), gc = document.getElementById('gc'), gCard = document.getElementById('gCard');
+const G = {on: false, state: 'title', hold: false, best: 0};
+try { G.best = +localStorage.getItem('jsRelayBest') || 0; } catch (_) {}
+const $g = id => document.getElementById(id);
+function openGame(){
+  if (G.on || destroyed) return;
+  G.on = true; gEl.classList.add('on'); G.state = 'title'; showCard('JuliaSpace Relay', 'You fly the last satellite in a low-Earth-orbit network. Catch the blue data packets to keep the world connected, and dodge the debris.', 'Hold to climb. Let go to sink. Lower orbits fly faster.', 'Tap to launch');
+  $g('gBest').textContent = G.best + ' MB'; resetGame(); requestAnimationFrame(loop);
+}
+function closeGame(){ G.on = false; gEl.classList.remove('on'); }
+function showCard(t, p, h, go){ $g('gTitle').textContent = t; $g('gText').textContent = p; $g('gHow').textContent = h; $g('gGo').textContent = go; gCard.style.display = ''; }
+function resetGame(){
+  Object.assign(G, {th: -Math.PI / 2, r: 0, vr: 0, data: 0, lives: 3, lvl: 1, packets: [], debris: [], fx: [], inv: 0, shake: 0, t: 0, spawnP: 0, spawnD: 1.5, stars: Array.from({length: 160}, () => [Math.random(), Math.random(), Math.random() * 1.2 + .2])});
+  G.r = 1.55; hud();
+}
+function hud(){
+  $g('gData').textContent = G.data + ' MB';
+  $g('gAlt').textContent = Math.round((G.r - 1) * 1150 + 160) + ' km';
+  $g('gLife').textContent = '●'.repeat(G.lives) + '○'.repeat(Math.max(0, 3 - G.lives));
+}
+function start(){ resetGame(); G.state = 'play'; gCard.style.display = 'none'; }
+let gLast = 0;
+function loop(now){
+  if (!G.on) return;
+  const dt = Math.min(.05, gLast ? (now - gLast) / 1000 : 0); gLast = now;
+  const W = innerWidth, H = innerHeight, g = fit(gc), cx = W / 2, cy = H / 2, Re = Math.min(W, H) * .2;
+  const rMin = 1.18, rMax = 2.25, P = r => ({x: cx + Math.cos(r[0]) * r[1] * Re, y: cy + Math.sin(r[0]) * r[1] * Re});
+  if (G.state === 'play'){
+    G.t += dt;
+    G.vr += (G.hold ? 1.6 : -1.25) * dt; G.vr *= .985; G.r += G.vr * dt;
+    if (G.r < rMin){ G.r = rMin; G.vr = Math.max(0, G.vr); } if (G.r > rMax){ G.r = rMax; G.vr = Math.min(0, G.vr); }
+    const w = (.55 + G.lvl * .05) * Math.pow(1.55 / G.r, 1.5); G.th += w * dt;
+    G.spawnP -= dt; if (G.spawnP <= 0){ G.spawnP = 1.1 - Math.min(.5, G.lvl * .05); G.packets.push({a: G.th + .9 + Math.random() * 2.2, r: rMin + .05 + Math.random() * (rMax - rMin - .1), life: 7}); }
+    G.spawnD -= dt; if (G.spawnD <= 0){ G.spawnD = Math.max(.7, 2.6 - G.lvl * .25); G.debris.push({a: G.th + 1.6 + Math.random() * 2.5, r: rMin + Math.random() * (rMax - rMin), w: -(.25 + Math.random() * .35 + G.lvl * .04), s: 5 + Math.random() * 7, rot: Math.random() * 6}); }
+    const me = P([G.th, G.r]);
+    G.packets = G.packets.filter(k => { k.life -= dt; const q = P([k.a, k.r]); if (Math.hypot(q.x - me.x, q.y - me.y) < 18){ G.data += 8; G.fx.push({x: q.x, y: q.y, t: 0, c: '#7cc4ff'}); if (G.data % 80 === 0) G.lvl++; try { navigator.vibrate && navigator.vibrate(8); } catch (_) {} hud(); return false; } return k.life > 0; });
+    G.inv = Math.max(0, G.inv - dt);
+    G.debris = G.debris.filter(d => { d.a += d.w * dt; d.rot += dt * 2; const q = P([d.a, d.r]); if (!G.inv && Math.hypot(q.x - me.x, q.y - me.y) < d.s + 8){ G.lives--; G.inv = 1.5; G.shake = .4; G.fx.push({x: me.x, y: me.y, t: 0, c: '#ff5a5a'}); try { navigator.vibrate && navigator.vibrate([40, 30, 60]); } catch (_) {} hud(); if (G.lives <= 0) over(); return false; } return d.a > G.th - 4; });
+    hud();
+  }
+  /* draw */
+  g.fillStyle = '#05070b'; g.fillRect(0, 0, W, H);
+  if (G.shake > 0){ G.shake -= dt; g.translate((Math.random() - .5) * 12 * G.shake, (Math.random() - .5) * 12 * G.shake); }
+  for (const [x, y, s] of G.stars){ g.globalAlpha = .25 + s * .4; g.fillStyle = '#fff'; g.fillRect(x * W, y * H, s, s); }
+  g.globalAlpha = 1;
+  const at = g.createRadialGradient(cx, cy, Re * .9, cx, cy, Re * 1.35); at.addColorStop(0, 'rgba(110,180,255,.35)'); at.addColorStop(1, 'rgba(110,180,255,0)');
+  g.fillStyle = at; g.beginPath(); g.arc(cx, cy, Re * 1.35, 0, 6.283); g.fill();
+  const eg = g.createRadialGradient(cx - Re * .4, cy - Re * .4, Re * .1, cx, cy, Re); eg.addColorStop(0, '#2d5d8f'); eg.addColorStop(.7, '#123257'); eg.addColorStop(1, '#0a1c33');
+  g.fillStyle = eg; g.beginPath(); g.arc(cx, cy, Re, 0, 6.283); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.06)'; g.lineWidth = 1;
+  for (const k of [rMin, (rMin + rMax) / 2, rMax]){ g.beginPath(); g.arc(cx, cy, k * Re, 0, 6.283); g.stroke(); }
+  g.font = `600 ${Math.max(11, Re * .13)}px "EB Garamond",serif`; g.textAlign = 'center'; g.fillStyle = 'rgba(241,240,236,.55)'; g.fillText('JuliaSpace.', cx, cy + Re * .05);
+  for (const k of G.packets){ const q = P([k.a, k.r]), a = Math.min(1, k.life / 1.5); const pg = g.createRadialGradient(q.x, q.y, 0, q.x, q.y, 14); pg.addColorStop(0, `rgba(160,215,255,${a})`); pg.addColorStop(1, 'rgba(120,190,255,0)'); g.fillStyle = pg; g.beginPath(); g.arc(q.x, q.y, 14, 0, 6.283); g.fill(); g.fillStyle = `rgba(255,255,255,${a})`; g.beginPath(); g.arc(q.x, q.y, 2.6, 0, 6.283); g.fill(); }
+  for (const d of G.debris){ const q = P([d.a, d.r]); g.save(); g.translate(q.x, q.y); g.rotate(d.rot); g.fillStyle = '#8a8580'; g.beginPath(); g.moveTo(-d.s, -d.s * .4); g.lineTo(-d.s * .2, -d.s); g.lineTo(d.s, -d.s * .2); g.lineTo(d.s * .5, d.s * .8); g.lineTo(-d.s * .7, d.s * .6); g.closePath(); g.fill(); g.restore(); }
+  /* the satellite, with its link beam to the ground */
+  const me = P([G.th, G.r]), ground = P([G.th, 1]);
+  g.strokeStyle = 'rgba(124,196,255,.25)'; g.setLineDash([3, 5]); g.beginPath(); g.moveTo(me.x, me.y); g.lineTo(ground.x, ground.y); g.stroke(); g.setLineDash([]);
+  if (!(G.inv && Math.floor(G.inv * 10) % 2)){
+    g.save(); g.translate(me.x, me.y); g.rotate(G.th + Math.PI / 2);
+    g.fillStyle = '#2a3a52'; g.fillRect(-19, -3.5, 12, 7); g.fillRect(7, -3.5, 12, 7);
+    g.strokeStyle = '#9fb6d6'; g.lineWidth = .6; g.strokeRect(-19, -3.5, 12, 7); g.strokeRect(7, -3.5, 12, 7);
+    g.fillStyle = '#f1f0ec'; g.fillRect(-6, -5, 12, 10); g.fillStyle = '#c79a3d'; g.fillRect(-6, 2, 12, 3);
+    if (G.hold && G.state === 'play'){ g.fillStyle = 'rgba(160,215,255,.9)'; g.beginPath(); g.moveTo(-3, 5); g.lineTo(3, 5); g.lineTo(0, 13 + Math.random() * 5); g.fill(); }
+    g.restore();
+  }
+  G.fx = G.fx.filter(f => { f.t += dt; g.strokeStyle = f.c; g.globalAlpha = 1 - f.t / .6; g.lineWidth = 2; g.beginPath(); g.arc(f.x, f.y, 6 + f.t * 60, 0, 6.283); g.stroke(); g.globalAlpha = 1; return f.t < .6; });
+  requestAnimationFrame(loop);
+}
+function over(){
+  G.state = 'over';
+  const nb = G.data > G.best; if (nb){ G.best = G.data; try { localStorage.setItem('jsRelayBest', G.best); } catch (_) {} $g('gBest').textContent = G.best + ' MB'; }
+  showCard('Link lost.', `You relayed ${G.data} MB${nb && G.data ? ', a new best' : ''}.`, G.data >= 400 ? 'The network salutes you.' : 'The network is waiting for you.', 'Tap to fly again');
+}
+const gDown = e => { if (e.target.id === 'gX') return; e.preventDefault(); if (G.state !== 'play'){ if (G.state === 'over' && performance.now() - (G.overAt || 0) < 600) return; start(); } G.hold = true; };
+const gUp = () => { G.hold = false; if (G.state === 'over') G.overAt = performance.now(); };
+gEl.addEventListener('pointerdown', gDown); addEventListener('pointerup', gUp); addEventListener('pointercancel', gUp);
+$g('gX').addEventListener('click', e => { e.stopPropagation(); closeGame(); });
+addEventListener('keydown', e => {
+  if (!G.on) return;
+  e.stopImmediatePropagation();
+  if (e.key === 'Escape') closeGame();
+  if (e.key === ' ' || e.key === 'ArrowUp'){ e.preventDefault(); if (G.state !== 'play') start(); G.hold = true; }
+}, true);
+addEventListener('keyup', e => { if (G.on && (e.key === ' ' || e.key === 'ArrowUp')) G.hold = false; }, true);
+/* shake detection (iPhone asks for motion access once, on the first tap) */
+let shakes = [], lastAcc = null;
+function onMotion(e){
+  const a = e.accelerationIncludingGravity; if (!a || a.x == null) return;
+  if (lastAcc){ const d = Math.abs(a.x - lastAcc.x) + Math.abs(a.y - lastAcc.y) + Math.abs(a.z - lastAcc.z); const now = Date.now();
+    if (d > 28){ shakes = shakes.filter(t => now - t < 900); shakes.push(now); if (shakes.length >= 3){ shakes = []; openGame(); } } }
+  lastAcc = {x: a.x, y: a.y, z: a.z};
+}
+if (window.DeviceMotionEvent){
+  if (typeof DeviceMotionEvent.requestPermission === 'function'){
+    const ask = () => { DeviceMotionEvent.requestPermission().then(r => { if (r === 'granted') addEventListener('devicemotion', onMotion); }).catch(() => {}); removeEventListener('touchend', ask); };
+    addEventListener('touchend', ask);
+  } else addEventListener('devicemotion', onMotion);
+}
 console.log('%cJuliaSpace.', 'font:600 28px "EB Garamond",serif');
-console.log('Curious? Try N, type "leo", or click the empty sky. Do not double-click too often. On a phone: three or four fingers. There are a few more; old gamers may know one.\nSay hello: josh@juliaspace.com');
+console.log('Curious? Try N, type "leo", or click the empty sky. Do not double-click too often. Shake your phone, or type play. On a phone: three or four fingers. There are a few more; old gamers may know one.\nSay hello: josh@juliaspace.com');
 (document.fonts ? document.fonts.ready : Promise.resolve()).then(intro);
 }
 </script>
