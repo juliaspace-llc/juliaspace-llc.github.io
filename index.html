@@ -75,8 +75,16 @@ body.a5 .mark{text-shadow:-3px 0 rgba(255,0,70,.75),3px 0 rgba(0,190,255,.75)}
 body.a6 .mark{animation:glitch 1.1s steps(1) infinite}
 @keyframes glitch{0%{clip-path:none}12%{clip-path:inset(18% 0 55% 0);translate:-14px 0}14%{clip-path:none;translate:0}48%{clip-path:inset(60% 0 12% 0);translate:12px 0}50%{clip-path:none;translate:0}82%{filter:invert(1)}84%{filter:none}}
 #rage{position:fixed;inset:0;pointer-events:none;z-index:3;background:radial-gradient(ellipse at center,transparent 35%,rgba(200,0,20,.55));opacity:0;transition:opacity .6s ease}
-.say{position:fixed;left:0;right:0;top:calc(50% + clamp(54px,10.5vw,138px)*.75);text-align:center;font-style:italic;font-size:clamp(17px,1.8vw,22px);color:var(--soft);opacity:0;transition:opacity .5s ease;pointer-events:none;z-index:2}
-.say.on{opacity:1}
+.say{position:fixed;left:50%;top:calc(50% + clamp(54px,10.5vw,138px)*.95);transform:translate(-50%,8px) scale(.96);text-align:center;font-style:italic;font-weight:600;font-size:clamp(24px,3vw,38px);line-height:1.15;color:var(--ink);background:var(--bg);padding:.35em .9em .4em;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.22),0 0 0 1px rgba(0,0,0,.06);white-space:nowrap;opacity:0;transition:opacity .35s ease,transform .45s cubic-bezier(.2,1.4,.4,1);pointer-events:none;z-index:7}
+.say.on{opacity:1;transform:translate(-50%,0) scale(1)}
+.press{position:fixed;pointer-events:none;z-index:6;width:0;height:0}
+.press i{position:absolute;left:0;top:0;border-radius:50%;transform:translate(-50%,-50%)}
+.press .core{width:var(--s);height:var(--s);background:radial-gradient(circle,rgba(0,0,0,.55),rgba(0,0,0,.18) 45%,transparent 70%);animation:core .9s ease-out forwards}
+.press .wave{width:var(--s);height:var(--s);border:2px solid var(--ink);animation:wave .7s cubic-bezier(.1,.7,.3,1) forwards}
+@keyframes core{0%{transform:translate(-50%,-50%) scale(1.3);opacity:1}100%{transform:translate(-50%,-50%) scale(.6);opacity:0}}
+@keyframes wave{0%{transform:translate(-50%,-50%) scale(.3);opacity:.8}100%{transform:translate(-50%,-50%) scale(2.6);opacity:0}}
+#bruise{position:fixed;width:0;height:0;pointer-events:none;z-index:5}
+#bruise i{position:absolute;left:0;top:0;transform:translate(-50%,-50%);border-radius:50%;width:var(--b,0px);height:var(--b,0px);background:radial-gradient(circle,rgba(20,0,0,.35),rgba(120,0,0,.12) 50%,transparent 70%);transition:width .3s ease,height .3s ease,opacity 1.5s ease}
 #dead{position:fixed;inset:0;z-index:9;background:#000;color:#f1f0ec;display:grid;place-items:center;text-align:center;opacity:0;visibility:hidden;transition:opacity 1.6s ease}
 #dead.on{opacity:1;visibility:visible}
 #dead h2{margin:0;font-weight:500;font-size:clamp(40px,7vw,92px);line-height:1.05}
@@ -103,6 +111,7 @@ main{z-index:1}
 <div id="rage" aria-hidden="true"></div>
 <svg id="cracks" aria-hidden="true"></svg>
 <div class="say" id="say" aria-live="polite"></div>
+<div id="bruise" aria-hidden="true"><i></i></div>
 <div id="dead" role="dialog" aria-label="Destroyed"><div id="deadIn"><h2 id="deadH">You destroyed me.</h2><div class="ask"><p id="deadP">Say sorry.</p><input id="sorry" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" aria-label="Your apology"></div></div></div>
 <main>
   <button class="mark" id="mark" aria-label="JuliaSpace. Play the intro again">
@@ -418,10 +427,11 @@ function crack(x, y, len, w, a0){
   const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   p.setAttribute('d', d); p.style.strokeWidth = w; p.style.opacity = .85; cracks.appendChild(p);
 }
+let px = null, py = null;
 function impact(n, spread, len, w){
-  const r = word.getBoundingClientRect();
+  const r = word.getBoundingClientRect(), ox = px ?? r.left + r.width / 2, oy = py ?? r.top + r.height / 2;
   for (let i = 0; i < n; i++){
-    const x = r.left + r.width / 2 + (Math.random() - .5) * spread * innerWidth, y = r.top + r.height / 2 + (Math.random() - .5) * spread * innerHeight;
+    const x = i ? ox + (Math.random() - .5) * spread * innerWidth : ox, y = i ? oy + (Math.random() - .5) * spread * innerHeight : oy;
     const n2 = 6 + (Math.random() * 4 | 0), base = Math.random() * 6.283, ang = [];
     for (let k = 0; k < n2; k++){ ang.push(base + k * 6.283 / n2 + (Math.random() - .5) * .5); crack(x, y, len * (.5 + Math.random() * .8), w * .75, ang[k]); }
     for (const rr of [len * .12, len * .28]){
@@ -434,14 +444,24 @@ function impact(n, spread, len, w){
 function setLevel(c, on){ document.body.classList.toggle(c, on); }
 function calm(){
   if (destroyed) return;
-  hits = 0; cracks.classList.add('fade'); rageEl.style.opacity = 0; say.classList.remove('on');
+  hits = 0; cracks.classList.add('fade'); rageEl.style.opacity = 0; say.classList.remove('on'); document.getElementById('bruise').firstChild.style.opacity = 0; document.getElementById('bruise').style.setProperty('--b', '0px');
   ['a2','a3','a4','a5','a6'].forEach(c => setLevel(c, false));
   chars.forEach(c => { c.style.transition = 'transform 1.2s cubic-bezier(.5,0,.2,1)'; c.style.transform = ''; });
   setTimeout(() => { if (!hits){ cracks.innerHTML = ''; cracks.classList.remove('fade'); } }, 1600);
 }
-function hit(){
+function press(x, y){
+  const lvl = Math.min(1, hits / 100), el = document.createElement('div');
+  el.className = 'press'; el.style.left = x + 'px'; el.style.top = y + 'px'; el.style.setProperty('--s', (34 + lvl * 70) + 'px');
+  el.innerHTML = '<i class="core"></i><i class="wave"></i>'; document.body.appendChild(el); setTimeout(() => el.remove(), 950);
+  const b = document.getElementById('bruise'); b.style.left = x + 'px'; b.style.top = y + 'px';
+  b.firstChild.style.opacity = 1; b.style.setProperty('--b', Math.min(260, 20 + hits * 3) + 'px');
+  try { navigator.vibrate && navigator.vibrate(12 + lvl * 40); } catch (_) {}
+}
+function hit(x, y){
   if (destroyed) return;
-  hits++; clearTimeout(calmT); calmT = setTimeout(calm, 6000); cracks.classList.remove('fade');
+  if (x != null){ px = x; py = y; } else { const r = word.getBoundingClientRect(); px = r.left + r.width / 2; py = r.top + r.height / 2; }
+  hits++; press(px, py);
+  if (hits > 5 && hits % 5 && hits < 100) crack(px, py, 25 + hits * 1.6, .7 + hits / 120); clearTimeout(calmT); calmT = setTimeout(calm, 6000); cracks.classList.remove('fade');
   if (hits >= 5){ mainEl.classList.remove('jolt'); void mainEl.offsetWidth; mainEl.classList.add('jolt'); }
   if (hits === 5) impact(1, .02, 70, 1.3);
   if (hits === 10){ impact(1, .3, 100, 1.4); setLevel('a2', true); document.body.style.setProperty('--amp', '1.5px'); }
@@ -459,7 +479,7 @@ function hit(){
   if (hits >= 100) destroy();
 }
 function destroy(){
-  destroyed = true; clearTimeout(calmT); say.classList.remove('on');
+  destroyed = true; clearTimeout(calmT); say.classList.remove('on'); document.getElementById('bruise').firstChild.style.opacity = 0;
   chars.forEach(c => { c.style.transition = 'transform 1.4s cubic-bezier(.6,0,1,.5)'; c.style.transform = `translateY(${innerHeight}px) rotate(${(Math.random() - .5) * 240}deg)`; });
   dot.classList.remove('on');
   sorryIn.value = ''; deadP.textContent = 'Say sorry.'; tries = 0;
@@ -546,13 +566,13 @@ addEventListener('click', e => {
   }
   /* touch: two taps within 350 ms */
   const now = Date.now();
-  if (now - lastTap < 350){ clearTimeout(tapT); tapT = 0; lastTap = 0; hit(); return; }
+  if (now - lastTap < 350){ clearTimeout(tapT); tapT = 0; lastTap = 0; hit(e.clientX, e.clientY); return; }
   lastTap = now;
   tapT = setTimeout(() => { tapT = 0; single(ev); }, 350);
 });
 addEventListener('dblclick', e => {
   if (skip(e) || ptype === 'touch') return;
-  e.preventDefault(); clearTimeout(tapT); tapT = 0; hit();
+  e.preventDefault(); clearTimeout(tapT); tapT = 0; hit(e.clientX, e.clientY);
 });
 dead.addEventListener('click', () => { if (destroyed && dead.classList.contains('on')) sorryIn.focus(); });
 console.log('%cJuliaSpace.', 'font:600 28px "EB Garamond",serif');
