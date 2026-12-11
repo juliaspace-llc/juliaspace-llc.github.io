@@ -462,13 +462,28 @@ function rebuild(){
   setTimeout(intro, 900);
 }
 addEventListener('keydown', e => { if (e.key === 'Enter' && !panel.classList.contains('open')){ e.preventDefault(); hit(); } });
-let tapT = 0;
+let tapT = 0, lastTap = 0, ptype = 'mouse';
+addEventListener('pointerdown', e => { ptype = e.pointerType; }, true);
+const skip = e => e.target.closest('#info,a,.panel,#dead');
 addEventListener('click', e => {
-  if (e.target.closest('#info,a,.panel,#dead')) return;
+  if (skip(e)) return;
   if (held){ held = false; return; }
-  if (tapT){ clearTimeout(tapT); tapT = 0; hit(); return; }
   const ev = {target: e.target, clientX: e.clientX, clientY: e.clientY};
-  tapT = setTimeout(() => { tapT = 0; single(ev); }, 280);
+  if (ptype === 'mouse' || ptype === 'pen'){
+    /* desktop: the system's own double-click decides; a lone click waits a moment */
+    if (e.detail > 1) return;
+    clearTimeout(tapT); tapT = setTimeout(() => { tapT = 0; single(ev); }, 320);
+    return;
+  }
+  /* touch: two taps within 350 ms */
+  const now = Date.now();
+  if (now - lastTap < 350){ clearTimeout(tapT); tapT = 0; lastTap = 0; hit(); return; }
+  lastTap = now;
+  tapT = setTimeout(() => { tapT = 0; single(ev); }, 350);
+});
+addEventListener('dblclick', e => {
+  if (skip(e) || ptype === 'touch') return;
+  e.preventDefault(); clearTimeout(tapT); tapT = 0; hit();
 });
 dead.addEventListener('click', () => { if (destroyed) rebuild(); });
 console.log('%cJuliaSpace.', 'font:600 28px "EB Garamond",serif');
