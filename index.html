@@ -80,8 +80,13 @@ body.a6 .mark{animation:glitch 1.1s steps(1) infinite}
 #dead{position:fixed;inset:0;z-index:9;background:#000;color:#f1f0ec;display:grid;place-items:center;text-align:center;opacity:0;visibility:hidden;transition:opacity 1.6s ease}
 #dead.on{opacity:1;visibility:visible}
 #dead h2{margin:0;font-weight:500;font-size:clamp(40px,7vw,92px);line-height:1.05}
-#dead p{margin:1.2em 0 0;font-size:16px;color:#8d8c88;opacity:0;transition:opacity 1s ease 2.4s}
-#dead.on p{opacity:1}
+#dead p{margin:1.2em 0 0;font-size:clamp(18px,2vw,24px);font-style:italic;color:#8d8c88;min-height:1.4em;transition:opacity .6s ease}
+#dead .ask{opacity:0;transition:opacity 1s ease 2.4s}
+#dead.on .ask{opacity:1}
+#dead input{margin-top:1.4em;width:min(320px,70vw);background:none;border:0;border-bottom:1px solid #55524c;color:#f1f0ec;font:inherit;font-size:clamp(22px,2.6vw,30px);text-align:center;padding:.2em 0;outline:0;caret-color:#f1f0ec;user-select:text;-webkit-user-select:text}
+#dead input:focus{border-bottom-color:#b5b2ab}
+#dead .fade{opacity:0}
+#heal{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:10}
 main{z-index:1}
 @media (prefers-reduced-motion:reduce){.dot,.panel,.info,.mark{transition:none}.flame{animation:none}}
 </style>
@@ -93,7 +98,7 @@ main{z-index:1}
 <div id="rage" aria-hidden="true"></div>
 <svg id="cracks" aria-hidden="true"></svg>
 <div class="say" id="say" aria-live="polite"></div>
-<div id="dead" role="dialog" aria-label="Destroyed"><div><h2>You destroyed me.</h2><p id="rebuild">Press Enter to rebuild.</p></div></div>
+<div id="dead" role="dialog" aria-label="Destroyed"><div id="deadIn"><h2 id="deadH">You destroyed me.</h2><div class="ask"><p id="deadP">Say sorry.</p><input id="sorry" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" aria-label="Your apology"></div></div></div>
 <main>
   <button class="mark" id="mark" aria-label="JuliaSpace. Play the intro again">
     <span id="word" aria-hidden="true"></span><span class="dot" id="dot" aria-hidden="true">.</span>
@@ -430,7 +435,7 @@ function calm(){
   setTimeout(() => { if (!hits){ cracks.innerHTML = ''; cracks.classList.remove('fade'); } }, 1600);
 }
 function hit(){
-  if (destroyed){ rebuild(); return; }
+  if (destroyed) return;
   hits++; clearTimeout(calmT); calmT = setTimeout(calm, 6000); cracks.classList.remove('fade');
   if (hits >= 5){ mainEl.classList.remove('jolt'); void mainEl.offsetWidth; mainEl.classList.add('jolt'); }
   if (hits === 5) impact(1, .02, 70, 1.3);
@@ -452,14 +457,67 @@ function destroy(){
   destroyed = true; clearTimeout(calmT); say.classList.remove('on');
   chars.forEach(c => { c.style.transition = 'transform 1.4s cubic-bezier(.6,0,1,.5)'; c.style.transform = `translateY(${innerHeight}px) rotate(${(Math.random() - .5) * 240}deg)`; });
   dot.classList.remove('on');
-  document.getElementById('rebuild').textContent = matchMedia('(hover: none)').matches ? 'Tap to rebuild.' : 'Press Enter to rebuild.';
+  sorryIn.value = ''; deadP.textContent = 'Say sorry.'; tries = 0;
   setTimeout(() => dead.classList.add('on'), 900);
+  setTimeout(() => { if (destroyed) sorryIn.focus({preventScroll: true}); }, 3400);
+}
+const deadIn = document.getElementById('deadIn'), sorryIn = document.getElementById('sorry'), deadP = document.getElementById('deadP'), deadH = document.getElementById('deadH');
+const NOPE = ['That is not an apology.', 'Try again. Nicely.', 'I am listening\u2026', 'Hmm. Say sorry.', 'Still waiting.'];
+let tries = 0;
+sorryIn.addEventListener('keydown', e => {
+  e.stopPropagation();
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  const v = sorryIn.value.toLowerCase();
+  if (/sor+y|sry|soz|apolog|forgive|my bad|pardon|excuse me|oops|my fault|desculp|perd[oó]n|entschuld|pardon|d[ée]sol[ée]|sorry|ببخش|متاسف/.test(v)) forgiven();
+  else { deadP.classList.add('fade'); setTimeout(() => { deadP.textContent = NOPE[tries++ % NOPE.length]; deadP.classList.remove('fade'); }, 350); sorryIn.select(); }
+});
+function forgiven(){
+  sorryIn.blur(); deadP.classList.add('fade');
+  setTimeout(() => { deadH.textContent = 'Apology accepted.'; deadP.textContent = 'Let me pull myself together\u2026'; deadP.classList.remove('fade'); sorryIn.style.visibility = 'hidden'; }, 400);
+  setTimeout(rebuild, 2600);
 }
 function rebuild(){
-  destroyed = false; hits = 0; dead.classList.remove('on');
+  hits = 0; run++; cancelAnimationFrame(raf);
   ['a2','a3','a4','a5','a6'].forEach(c => setLevel(c, false)); rageEl.style.opacity = 0; cracks.innerHTML = '';
-  chars.forEach(c => { c.style.transition = 'none'; c.style.transform = ''; });
-  setTimeout(intro, 900);
+  chars.forEach(c => { c.style.transition = 'none'; c.style.transform = ''; c.classList.remove('on'); }); dot.classList.remove('on');
+  /* stardust: sample the name's shape, then let the dust drift home */
+  const W = innerWidth, H = innerHeight, cs = getComputedStyle(mark), r = word.getBoundingClientRect(), d = dot.getBoundingClientRect();
+  const off = document.createElement('canvas'); off.width = W; off.height = H; const o = off.getContext('2d');
+  o.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; o.textBaseline = 'alphabetic'; o.fillStyle = '#000';
+  const asc = o.measureText('J').actualBoundingBoxAscent || r.height * .7;
+  chars.forEach(c => { const b = c.getBoundingClientRect(); o.fillText(c.textContent, b.left, b.top + (r.height + asc) / 2 - r.height * .1); });
+  o.fillText('.', d.left, r.top + (r.height + asc) / 2 - r.height * .1);
+  const img = o.getImageData(0, 0, W, H).data, gap = 3, ps = [];
+  for (let y = 0; y < H; y += gap) for (let x = 0; x < W; x += gap) if (img[(y * W + x) * 4 + 3] > 128){
+    const a = Math.random() * 6.283, R0 = Math.hypot(W, H) * (.08 + Math.random() * .42);
+    ps.push({tx: x, ty: y, sx: W / 2 + Math.cos(a) * R0, sy: H / 2 + Math.sin(a) * R0, dl: Math.random() * .35, sw: (Math.random() - .5) * 2});
+  }
+  const heal = document.createElement('canvas'); heal.id = 'heal'; document.body.appendChild(heal);
+  dead.style.transition = 'opacity 2.6s ease, visibility 0s linear 2.6s'; dead.classList.remove('on'); deadIn.style.transition = 'opacity .6s ease'; deadIn.style.opacity = 0;
+  const ink = getComputedStyle(document.body).getPropertyValue('--ink').trim(), T = still ? 1 : 3400;
+  let t0 = 0;
+  const step = now => {
+    if (!t0) t0 = now;
+    const t = Math.min(1, (now - t0) / T), g = fit(heal);
+    g.fillStyle = (now - t0) < 1300 ? '#f1f0ec' : ink;
+    for (const q of ps){
+      const k = Math.max(0, Math.min(1, (t - q.dl) / (1 - q.dl))), e = 1 - Math.pow(1 - k, 3), wob = Math.sin(k * Math.PI) * 40 * q.sw;
+      g.globalAlpha = .45 + .55 * k;
+      g.fillRect(q.sx + (q.tx - q.sx) * e + wob, q.sy + (q.ty - q.sy) * e - wob * .5, 1.8, 1.8);
+    }
+    if (t < 1) requestAnimationFrame(step);
+    else {
+      chars.forEach(c => { c.style.transition = 'opacity 1s ease'; c.classList.add('on'); }); dot.classList.add('on'); info.classList.add('on');
+      heal.style.transition = 'opacity 1s ease'; heal.style.opacity = 0;
+      setTimeout(() => {
+        heal.remove(); chars.forEach(c => c.style.transition = ''); dead.style.transition = '';
+        deadH.textContent = 'You destroyed me.'; sorryIn.style.visibility = ''; deadIn.style.opacity = ''; destroyed = false; busy = false;
+        dir = Math.random() < .5 ? 1 : -1; fly(++run);
+      }, 1100);
+    }
+  };
+  requestAnimationFrame(step);
 }
 addEventListener('keydown', e => { if (e.key === 'Enter' && !panel.classList.contains('open')){ e.preventDefault(); hit(); } });
 let tapT = 0, lastTap = 0, ptype = 'mouse';
@@ -485,7 +543,7 @@ addEventListener('dblclick', e => {
   if (skip(e) || ptype === 'touch') return;
   e.preventDefault(); clearTimeout(tapT); tapT = 0; hit();
 });
-dead.addEventListener('click', () => { if (destroyed) rebuild(); });
+dead.addEventListener('click', () => { if (destroyed && dead.classList.contains('on')) sorryIn.focus(); });
 console.log('%cJuliaSpace.', 'font:600 28px "EB Garamond",serif');
 console.log('Curious? Try N, type "leo", or click the empty sky. Do not double-click too often. On a phone: three or four fingers. There are a few more; old gamers may know one.\nSay hello: josh@juliaspace.com');
 (document.fonts ? document.fonts.ready : Promise.resolve()).then(intro);
