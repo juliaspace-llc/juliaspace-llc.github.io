@@ -52,10 +52,18 @@ main{position:fixed;inset:0;display:grid;place-items:center}
 .panel a:hover,.panel a:focus-visible{border-bottom-color:currentColor;outline:0}
 .panel .small{font-size:.62em;color:var(--soft);line-height:1.5}
 body.reading .mark{opacity:0;pointer-events:none}
+body{transition:background-color 1.2s ease,color 1.2s ease}
+body.night{--bg:#05070b;--ink:#f1f0ec;--soft:#6f7682}
+canvas.fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;transition:opacity 1.2s ease}
+canvas.fx.on{opacity:1}
+#sky{z-index:0}#leo{z-index:1}
+main{z-index:1}
 @media (prefers-reduced-motion:reduce){.dot,.panel,.info,.mark{transition:none}.flame{animation:none}}
 </style>
 </head>
 <body>
+<canvas class="fx" id="sky" aria-hidden="true"></canvas>
+<canvas class="fx" id="leo" aria-hidden="true"></canvas>
 <main>
   <button class="mark" id="mark" aria-label="JuliaSpace. Play the intro again">
     <span id="word" aria-hidden="true"></span><span class="dot" id="dot" aria-hidden="true">.</span>
@@ -120,7 +128,7 @@ const word = document.getElementById('word'), dot = document.getElementById('dot
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 word.innerHTML = NAME.split('').map(c => '<span class="ch">' + c + '</span>').join('');
 const chars = [...word.children];
-let dir = Math.random() < .5 ? 1 : -1, run = 0, raf = 0;
+let dir = Math.random() < .5 ? 1 : -1, run = 0, raf = 0, busy = true;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 function placeCaret(i){
@@ -134,7 +142,8 @@ async function intro(){
   cancelAnimationFrame(raf);
   chars.forEach(c => c.classList.remove('on'));
   dot.classList.remove('on'); ship.style.opacity = 0; trail.style.transition = 'none'; trail.style.opacity = 0;
-  if (still){ chars.forEach(c => c.classList.add('on')); dot.classList.add('on'); info.classList.add('on'); return; }
+  busy = true;
+  if (still){ busy = false; chars.forEach(c => c.classList.add('on')); dot.classList.add('on'); info.classList.add('on'); return; }
   placeCaret(0); caret.style.opacity = 1; caret.classList.remove('blink');
   await wait(650);
   for (let i = 0; i < chars.length; i++){
@@ -150,10 +159,11 @@ async function intro(){
   fly(id);
 }
 
-function fly(id){
+function fly(id, yc){
+  busy = true;
   const W = innerWidth, sw = ship.offsetWidth, sh = ship.offsetHeight;
   const m = word.getBoundingClientRect(), d = dot.getBoundingClientRect();
-  const y0 = m.top + m.height * .52 - sh / 2;
+  const y0 = (yc == null ? m.top + m.height * .52 : yc) - sh / 2;
   const x0 = dir > 0 ? -sw - 40 : W + 40, x1 = dir > 0 ? W + 40 : -sw - 40;
   const dotX = d.left + d.width / 2, T = 4200, k = .55;
   ship.style.opacity = 1;
@@ -179,7 +189,7 @@ function fly(id){
     else {
       ship.style.opacity = 0; dot.classList.add('on'); info.classList.add('on');
       trail.style.transition = 'opacity 1.4s ease'; trail.style.opacity = 0;
-      dir = -dir;
+      dir = -dir; busy = false;
     }
   };
   raf = requestAnimationFrame(step);
@@ -188,7 +198,7 @@ function fly(id){
 /* fast at the edges, slower as it passes the name */
 function pos(t, k){ return t + (k / (2 * Math.PI)) * Math.sin(2 * Math.PI * t); }
 
-mark.addEventListener('click', intro);
+mark.addEventListener('click', e => { if (e.target !== dot) intro(); });
 function setPanel(open){
   panel.classList.toggle('open', open); document.body.classList.toggle('reading', open);
   panel.setAttribute('aria-hidden', !open); info.setAttribute('aria-expanded', open);
@@ -200,6 +210,71 @@ function setPanel(open){
 info.addEventListener('click', () => setPanel(!panel.classList.contains('open')));
 addEventListener('keydown', e => { if (e.key === 'Escape') setPanel(false); });
 addEventListener('resize', () => { if (caret.style.opacity == 1) placeCaret(chars.filter(c => c.classList.contains('on')).length); });
+
+/* ---- for the curious ---- */
+const sky = document.getElementById('sky'), leo = document.getElementById('leo');
+const fit = c => { const r = devicePixelRatio || 1; c.width = innerWidth * r; c.height = innerHeight * r; const g = c.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); return g; };
+let stars = [], skyOn = false, leoOn = false, leoT0 = 0;
+function makeStars(){ stars = Array.from({length: Math.round(innerWidth * innerHeight / 5200)}, () => ({x: Math.random() * innerWidth, y: Math.random() * innerHeight, r: Math.random() * 1.1 + .25, p: Math.random() * 6.28, s: .6 + Math.random() * 1.6})); }
+function night(){
+  skyOn = !skyOn; document.body.classList.toggle('night', skyOn); sky.classList.toggle('on', skyOn);
+  if (skyOn){ makeStars(); requestAnimationFrame(drawSky); }
+}
+function drawSky(now){
+  if (!skyOn) return;
+  const g = fit(sky);
+  for (const st of stars){ const a = still ? .8 : .45 + .45 * Math.sin(now / 1000 * st.s + st.p); g.globalAlpha = a; g.fillStyle = '#fff'; g.beginPath(); g.arc(st.x, st.y, st.r, 0, 6.283); g.fill(); }
+  if (!still) requestAnimationFrame(drawSky);
+}
+function constellation(){
+  leoOn = !leoOn; leo.classList.toggle('on', leoOn);
+  if (leoOn){ leoT0 = 0; requestAnimationFrame(drawLeo); }
+}
+function drawLeo(now){
+  if (!leoOn) return;
+  if (!leoT0) leoT0 = now;
+  const t = (now - leoT0) / 1000, g = fit(leo), W = innerWidth, H = innerHeight;
+  const ink = getComputedStyle(document.body).getPropertyValue('--ink').trim() || '#111';
+  const cx = W / 2, cy = H / 2, R = Math.min(W, H) * .42, P = 6, S = 9, inc = .92, pts = [];
+  g.strokeStyle = ink; g.fillStyle = ink;
+  g.globalAlpha = .1; g.lineWidth = 1; g.beginPath(); g.arc(cx, cy, R * .86, 0, 6.283); g.stroke();
+  for (let p = 0; p < P; p++){
+    const raan = p * Math.PI / P;
+    for (let k = 0; k < S; k++){
+      const u = t * .25 + k * 2 * Math.PI / S + p * Math.PI / S;
+      const x0 = Math.cos(u), y0 = Math.sin(u) * Math.cos(inc), z0 = Math.sin(u) * Math.sin(inc);
+      const x = x0 * Math.cos(raan) - z0 * Math.sin(raan), z = x0 * Math.sin(raan) + z0 * Math.cos(raan);
+      pts.push({x: cx + x * R, y: cy + y0 * R * .55 - z * R * .3, z});
+    }
+  }
+  g.lineWidth = .7;
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++){
+    const a = pts[i], b = pts[j], d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (d < R * .42){ g.globalAlpha = .4 * (1 - d / (R * .42)) * (a.z > -.2 && b.z > -.2 ? 1 : .35); g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); }
+  }
+  for (const q of pts){ g.globalAlpha = q.z > -.2 ? .85 : .25; g.beginPath(); g.arc(q.x, q.y, q.z > -.2 ? 2.6 : 1.6, 0, 6.283); g.fill(); }
+  requestAnimationFrame(drawLeo);
+}
+/* three fingers, or N: night sky */
+addEventListener('touchstart', e => { if (e.touches.length === 3){ e.preventDefault(); night(); } if (e.touches.length === 4){ e.preventDefault(); constellation(); } }, {passive: false});
+let typed = '';
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1) return;
+  typed = (typed + e.key.toLowerCase()).slice(-3);
+  if (e.key.toLowerCase() === 'n') night();
+  if (typed === 'leo') constellation();
+});
+/* double-click or double-tap the dot: it goes into orbit */
+dot.addEventListener('dblclick', e => { e.stopPropagation(); constellation(); });
+/* click the empty sky: the spaceplane comes past at that height */
+addEventListener('click', e => {
+  if (busy || still || panel.classList.contains('open') || e.target.closest('button,a,.panel')) return;
+  dir = e.clientX < innerWidth / 2 ? -1 : 1;
+  fly(++run, e.clientY);
+});
+addEventListener('resize', () => { if (skyOn) makeStars(); });
+console.log('%cJuliaSpace.', 'font:600 28px "EB Garamond",serif');
+console.log('Curious? Try N, type "leo", click the empty sky, or double-click the dot. On a phone: three or four fingers.\nSay hello: josh@juliaspace.com');
 (document.fonts ? document.fonts.ready : Promise.resolve()).then(intro);
 }
 </script>
