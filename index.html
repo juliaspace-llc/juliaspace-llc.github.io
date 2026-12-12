@@ -110,6 +110,8 @@ body.a6 .mark{animation:glitch 1.1s steps(1) infinite}
 #game .card p{margin:.8em 0 0;font-size:clamp(17px,2vw,22px);color:#b9b6ae;line-height:1.35}
 #game .card .go{margin-top:1.4em;font-style:italic;color:#f1f0ec;animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.35}}
+#game .geo{position:absolute;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));font-size:clamp(14px,1.5vw,17px);color:#b9b6ae;pointer-events:none}
+#game .geo b{color:#f1f0ec;font-weight:600}
 #game .x{position:absolute;top:max(12px,env(safe-area-inset-top));right:14px;width:44px;height:44px;border:0;background:none;color:#f1f0ec;font-size:28px;cursor:pointer;z-index:2}
 #bCap{margin:2.2em 0 0;font-style:italic;font-size:clamp(17px,1.8vw,22px);color:var(--soft);min-height:1.4em;transition:opacity .45s ease}
 main{z-index:1}
@@ -127,7 +129,7 @@ main{z-index:1}
 <div id="game" role="dialog" aria-label="JuliaSpace Relay game"><canvas id="gc"></canvas>
   <div class="hud"><span>Data <b id="gData">0 MB</b></span><span>Altitude <b id="gAlt">550 km</b></span><span>Shields <b id="gLife">●●●</b></span><span>Best <b id="gBest">0 MB</b></span></div>
   <div class="card" id="gCard"><div><h3 id="gTitle">JuliaSpace Relay</h3><p id="gText">You fly the last satellite in a low-Earth-orbit network. Catch the blue data packets to keep the world connected, and dodge the debris.</p><p id="gHow">Hold to climb. Let go to sink. Lower orbits fly faster.</p><p class="go" id="gGo">Tap to launch</p></div></div>
-  <button class="x" id="gX" aria-label="Close the game">×</button><label id="hapL" style="position:absolute;left:-200px;top:0;opacity:0" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label></div>
+  <button class="x" id="gX" aria-label="Close the game">×</button><div class="geo" id="gGeo"></div><label id="hapL" style="position:absolute;left:-200px;top:0;opacity:0" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label></div>
 <div id="dead" role="dialog" aria-label="Destroyed"><div id="deadIn"><h2 id="deadH">You destroyed me.</h2><div class="ask"><p id="deadP">Say sorry.</p><input id="sorry" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" aria-label="Your apology"></div></div></div>
 <main>
   <button class="mark" id="mark" aria-label="JuliaSpace. Play the intro again">
@@ -685,17 +687,43 @@ const gEl = document.getElementById('game'), gc = document.getElementById('gc'),
 const G = {on: false, state: 'title', hold: false, best: 0};
 try { G.best = +localStorage.getItem('jsRelayBest') || 0; } catch (_) {}
 const $g = id => document.getElementById(id);
+
+/* where is the player? From the browser's own time zone: no IP lookup, nothing sent anywhere */
+const GEO = (() => {
+  const Z = {'America/New_York':'US','America/Chicago':'US','America/Denver':'US','America/Los_Angeles':'US','America/Phoenix':'US','America/Anchorage':'US','Pacific/Honolulu':'US','America/Detroit':'US','America/Indiana/Indianapolis':'US','America/Boise':'US',
+    'America/Toronto':'CA','America/Vancouver':'CA','America/Edmonton':'CA','America/Winnipeg':'CA','America/Halifax':'CA','America/St_Johns':'CA','America/Regina':'CA','America/Mexico_City':'MX','America/Monterrey':'MX','America/Tijuana':'MX','America/Cancun':'MX',
+    'America/Sao_Paulo':'BR','America/Argentina/Buenos_Aires':'AR','America/Santiago':'CL','America/Bogota':'CO','America/Lima':'PE','America/Caracas':'VE','America/Montevideo':'UY','America/Guayaquil':'EC','America/Panama':'PA','America/Costa_Rica':'CR','America/Havana':'CU','America/Puerto_Rico':'PR',
+    'Europe/London':'GB','Europe/Dublin':'IE','Europe/Lisbon':'PT','Europe/Madrid':'ES','Europe/Paris':'FR','Europe/Brussels':'BE','Europe/Amsterdam':'NL','Europe/Luxembourg':'LU','Europe/Berlin':'DE','Europe/Zurich':'CH','Europe/Vienna':'AT','Europe/Rome':'IT','Europe/Copenhagen':'DK','Europe/Oslo':'NO','Europe/Stockholm':'SE','Europe/Helsinki':'FI','Europe/Warsaw':'PL','Europe/Prague':'CZ','Europe/Budapest':'HU','Europe/Bucharest':'RO','Europe/Sofia':'BG','Europe/Athens':'GR','Europe/Istanbul':'TR','Europe/Kyiv':'UA','Europe/Kiev':'UA','Europe/Moscow':'RU','Europe/Belgrade':'RS','Europe/Zagreb':'HR','Europe/Ljubljana':'SI','Europe/Bratislava':'SK','Europe/Vilnius':'LT','Europe/Riga':'LV','Europe/Tallinn':'EE','Atlantic/Reykjavik':'IS','Europe/Minsk':'BY',
+    'Asia/Tehran':'IR','Asia/Dubai':'AE','Asia/Riyadh':'SA','Asia/Qatar':'QA','Asia/Kuwait':'KW','Asia/Baghdad':'IQ','Asia/Jerusalem':'IL','Asia/Beirut':'LB','Asia/Amman':'JO','Asia/Baku':'AZ','Asia/Yerevan':'AM','Asia/Tbilisi':'GE','Asia/Karachi':'PK','Asia/Kolkata':'IN','Asia/Calcutta':'IN','Asia/Dhaka':'BD','Asia/Kathmandu':'NP','Asia/Colombo':'LK','Asia/Kabul':'AF','Asia/Tashkent':'UZ','Asia/Almaty':'KZ',
+    'Asia/Bangkok':'TH','Asia/Ho_Chi_Minh':'VN','Asia/Jakarta':'ID','Asia/Kuala_Lumpur':'MY','Asia/Singapore':'SG','Asia/Manila':'PH','Asia/Shanghai':'CN','Asia/Hong_Kong':'HK','Asia/Taipei':'TW','Asia/Seoul':'KR','Asia/Tokyo':'JP',
+    'Australia/Sydney':'AU','Australia/Melbourne':'AU','Australia/Brisbane':'AU','Australia/Perth':'AU','Australia/Adelaide':'AU','Pacific/Auckland':'NZ',
+    'Africa/Cairo':'EG','Africa/Lagos':'NG','Africa/Johannesburg':'ZA','Africa/Nairobi':'KE','Africa/Casablanca':'MA','Africa/Algiers':'DZ','Africa/Tunis':'TN','Africa/Accra':'GH','Africa/Addis_Ababa':'ET'};
+  let cc = '';
+  try { cc = Z[Intl.DateTimeFormat().resolvedOptions().timeZone] || ''; } catch (_) {}
+  if (!cc){ const m = (navigator.language || '').match(/-([A-Z]{2})$/i); if (m) cc = m[1].toUpperCase(); }
+  let name = 'Planet Earth', flag = '\u{1F30D}';
+  if (cc){ try { name = new Intl.DisplayNames(['en'], {type: 'region'}).of(cc) || name; } catch (_) {} flag = String.fromCodePoint(...[...cc].map(c => 0x1F1E6 + c.charCodeAt(0) - 65)); }
+  return {cc, name, flag};
+})();
+function geoLine(){ $g('gGeo').innerHTML = ''; const t = document.createElement('span'); t.textContent = `${GEO.flag} ${GEO.name} · your best `; const b = document.createElement('b'); b.textContent = G.best + ' MB'; $g('gGeo').append(t, b); }
+const MSGS = [
+  ['JuliaSpace.', 'Hello, operator.', 'Catch the blue.', 'Lower is faster.', 'Stay in orbit.'],
+  ['Keep the link alive.', 'Network at 40%', 'Debris ahead?', 'Don’t look at me.', 'Faster.'],
+  ['Some packets lie.', 'Purple is poison.', 'Trust nothing.', 'Hold to sink.', 'Signal lost…', 'Is that one real?'],
+  ['Look behind you.', 'You missed one.', 'Are you still there?', 'Catch the purple ones.', 'Left. No, right.', 'JuliaSpace is watching.', '01001010 01010011', 'Let go now.', 'Wrong orbit.']
+];
+function pickMsg(){ const pool = MSGS[Math.min(MSGS.length - 1, G.lvl - 1)].concat(G.lvl > 3 ? MSGS[2] : []); return pool[Math.random() * pool.length | 0]; }
 /* haptics: real vibration on Android; on iPhone, Safari only allows a tiny tick via a hidden switch */
 function haptic(p){ try { if (navigator.vibrate && navigator.vibrate(p)) return; const n = Array.isArray(p) ? Math.ceil(p.length / 2) : 1, l = $g('hapL'); for (let i = 0; i < n; i++) setTimeout(() => l.click(), i * 70); } catch (_) {} }
 function openGame(){
   if (G.on || destroyed) return;
   G.on = true; gEl.classList.add('on'); G.state = 'title'; showCard('JuliaSpace Relay', 'You fly the last satellite in a low-Earth-orbit network. Catch the blue data packets to keep the world connected, and dodge the debris.', 'Hold to climb. Let go to sink. Lower orbits fly faster.', 'Tap to launch');
-  $g('gBest').textContent = G.best + ' MB'; resetGame(); requestAnimationFrame(loop);
+  $g('gBest').textContent = G.best + ' MB'; resetGame(); geoLine(); requestAnimationFrame(loop);
 }
 function closeGame(){ G.on = false; gEl.classList.remove('on'); SFX.gThrust(false); }
 function showCard(t, p, h, go){ $g('gTitle').textContent = t; $g('gText').textContent = p; $g('gHow').textContent = h; $g('gGo').textContent = go; gCard.style.display = ''; }
 function resetGame(){
-  Object.assign(G, {stop: 0, flash: 0, punch: 0, edge: 0, combo: 0, banner: null, th: -Math.PI / 2, r: 0, vr: 0, data: 0, lives: 3, lvl: 1, packets: [], debris: [], fx: [], inv: 0, shake: 0, t: 0, spawnP: 0, spawnD: 1.5, stars: Array.from({length: 160}, () => [Math.random(), Math.random(), Math.random() * 1.2 + .2])});
+  Object.assign(G, {prog: 0, msg: {t: 'JuliaSpace.', a: 1}, msgT: 4, ev: 0, evT: 9, storm: 0, eclipse: 0, stop: 0, flash: 0, punch: 0, edge: 0, combo: 0, banner: null, th: -Math.PI / 2, r: 0, vr: 0, data: 0, lives: 3, lvl: 1, packets: [], debris: [], fx: [], inv: 0, shake: 0, t: 0, spawnP: 0, spawnD: 1.5, stars: Array.from({length: 160}, () => [Math.random(), Math.random(), Math.random() * 1.2 + .2])});
   G.r = 1.55; hud();
 }
 function hud(){
@@ -713,13 +741,18 @@ function loop(now){
   const rMin = 1.18, rMax = 2.25, P = r => ({x: cx + Math.cos(r[0]) * r[1] * Re, y: cy + Math.sin(r[0]) * r[1] * Re});
   if (G.state === 'play'){
     G.t += dt;
-    G.vr += (G.hold ? 1.6 : -1.25) * dt; G.vr *= .985; G.r += G.vr * dt;
+    const up = G.storm > 0 ? !G.hold : G.hold; G.vr += (up ? 1.6 : -1.25) * dt; G.vr *= .985; G.r += G.vr * dt;
     if (G.r < rMin){ G.r = rMin; G.vr = Math.max(0, G.vr); } if (G.r > rMax){ G.r = rMax; G.vr = Math.min(0, G.vr); }
+    G.msgT -= dt; if (G.msgT <= 0 && !G.storm && !G.eclipse){ G.msgT = 3 + Math.random() * 3 - Math.min(1.5, G.lvl * .2); G.msg = {t: pickMsg(), a: 0}; }
+    G.storm = Math.max(0, G.storm - dt); G.eclipse = Math.max(0, G.eclipse - dt);
+    if (G.lvl >= 4){ G.evT -= dt; if (G.evT <= 0){ G.evT = 9 + Math.random() * 8 - Math.min(5, G.lvl); const e = G.lvl >= 5 && Math.random() < .5 ? 'eclipse' : 'storm';
+      if (e === 'storm'){ G.storm = 4.5; G.msg = {t: 'SOLAR STORM · controls inverted', a: 0}; G.banner = {t: 'Solar storm', a: 1.6}; } else { G.eclipse = 5.5; G.msg = {t: 'Eclipse.', a: 0}; G.banner = {t: 'Eclipse', a: 1.6}; }
+      SFX.gWhoosh(); haptic([30, 30, 30]); } }
     const w = (.55 + G.lvl * .05) * Math.pow(1.55 / G.r, 1.5); G.th += w * dt;
-    G.spawnP -= dt; if (G.spawnP <= 0){ G.spawnP = 1.1 - Math.min(.5, G.lvl * .05); G.packets.push({a: G.th + .9 + Math.random() * 2.2, r: rMin + .05 + Math.random() * (rMax - rMin - .1), life: 7}); }
+    G.spawnP -= dt; if (G.spawnP <= 0){ G.spawnP = 1.1 - Math.min(.5, G.lvl * .05); G.packets.push({a: G.th + .9 + Math.random() * 2.2, r: rMin + .05 + Math.random() * (rMax - rMin - .1), life: 7, bad: G.lvl >= 3 && Math.random() < Math.min(.4, .12 * (G.lvl - 2))}); }
     G.spawnD -= dt; if (G.spawnD <= 0){ G.spawnD = Math.max(.7, 2.6 - G.lvl * .25); G.debris.push({a: G.th + 1.6 + Math.random() * 2.5, r: rMin + Math.random() * (rMax - rMin), w: -(.25 + Math.random() * .35 + G.lvl * .04), s: 5 + Math.random() * 7, rot: Math.random() * 6}); }
     const me = P([G.th, G.r]);
-    G.packets = G.packets.filter(k => { k.life -= dt; const q = P([k.a, k.r]); if (Math.hypot(q.x - me.x, q.y - me.y) < 18){ G.data += 8; G.combo++; SFX.gCatch(G.combo); G.fx.push({x: q.x, y: q.y, t: 0, c: '#7cc4ff'}); if (G.data % 80 === 0){ G.lvl++; SFX.gLevel(); G.banner = {t: 'Level ' + G.lvl, a: 1.8}; haptic([20, 40, 20]); } else haptic(8); hud(); return false; } return k.life > 0; });
+    G.packets = G.packets.filter(k => { k.life -= dt; const q = P([k.a, k.r]); if (Math.hypot(q.x - me.x, q.y - me.y) < 18){ if (k.bad){ G.data = Math.max(0, G.data - 16); G.combo = 0; G.fx.push({x: q.x, y: q.y, t: 0, c: '#b48cff'}); G.banner = {t: 'Corrupted packet −16 MB', a: 1.2}; SFX.gWhoosh(); G.shake = .3; haptic([25, 20, 25]); hud(); return false; } G.data += 8; G.combo++; G.prog++; SFX.gCatch(G.combo); G.fx.push({x: q.x, y: q.y, t: 0, c: '#7cc4ff'}); if (G.prog % 10 === 0){ G.lvl++; SFX.gLevel(); G.banner = {t: 'Level ' + G.lvl, a: 1.8}; haptic([20, 40, 20]); } else haptic(8); hud(); return false; } return k.life > 0; });
     G.inv = Math.max(0, G.inv - dt);
     G.debris = G.debris.filter(d => { d.a += d.w * dt; d.rot += dt * 2; const q = P([d.a, d.r]); if (!G.inv && Math.hypot(q.x - me.x, q.y - me.y) < d.s + 8){ G.lives--; G.inv = 1.5; G.shake = .8; G.stop = .16; G.flash = 1; G.punch = 1; G.combo = 0; G.fx.push({x: me.x, y: me.y, t: 0, c: '#ff5a5a'}); SFX.gCrash(); haptic([90, 40, 160, 40, 60]); hud(); if (G.lives <= 0) over(); return false; } if (!d.near && !G.inv && Math.hypot(q.x - me.x, q.y - me.y) < d.s + 36){ d.near = true; SFX.gWhoosh(); haptic(12); G.edge = .7; } return d.a > G.th - 4; });
     hud();
@@ -737,8 +770,11 @@ function loop(now){
   g.fillStyle = eg; g.beginPath(); g.arc(cx, cy, Re, 0, 6.283); g.fill();
   g.strokeStyle = 'rgba(255,255,255,.06)'; g.lineWidth = 1;
   for (const k of [rMin, (rMin + rMax) / 2, rMax]){ g.beginPath(); g.arc(cx, cy, k * Re, 0, 6.283); g.stroke(); }
-  g.font = `600 ${Math.max(11, Re * .13)}px "EB Garamond",serif`; g.textAlign = 'center'; g.fillStyle = 'rgba(241,240,236,.55)'; g.fillText('JuliaSpace.', cx, cy + Re * .05);
-  for (const k of G.packets){ const q = P([k.a, k.r]), a = Math.min(1, k.life / 1.5); const pg = g.createRadialGradient(q.x, q.y, 0, q.x, q.y, 14); pg.addColorStop(0, `rgba(160,215,255,${a})`); pg.addColorStop(1, 'rgba(120,190,255,0)'); g.fillStyle = pg; g.beginPath(); g.arc(q.x, q.y, 14, 0, 6.283); g.fill(); g.fillStyle = `rgba(255,255,255,${a})`; g.beginPath(); g.arc(q.x, q.y, 2.6, 0, 6.283); g.fill(); }
+  g.font = `600 ${Math.max(11, Re * .13)}px "EB Garamond",serif`; g.textAlign = 'center'; G.msg.a = Math.min(1, G.msg.a + rdt * 1.5); const mt = G.state === 'play' ? G.msg.t : 'JuliaSpace.', fs = Math.max(11, Re * .13);
+  g.font = `600 ${fs}px "EB Garamond",serif`; const mw = g.measureText(mt).width, sc = Math.min(1, Re * 1.6 / mw); g.font = `600 ${fs * sc}px "EB Garamond",serif`;
+  g.fillStyle = G.storm ? `rgba(255,140,140,${.6 + Math.random() * .4})` : `rgba(241,240,236,${.65 * (G.state === 'play' ? G.msg.a : 1)})`; g.fillText(mt, cx + (G.storm ? (Math.random() - .5) * 3 : 0), cy + Re * .05);
+  if (G.state === 'play'){ g.strokeStyle = 'rgba(124,196,255,.75)'; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.arc(cx, cy, Re * 1.06, -Math.PI / 2, -Math.PI / 2 + 6.283 * ((G.prog % 10) / 10 + .001)); g.stroke(); g.lineCap = 'butt'; }
+  for (const k of G.packets){ const q = P([k.a, k.r]), a = Math.min(1, k.life / 1.5); const fa = k.bad ? a * (.75 + Math.random() * .25) : a, col = k.bad ? '185,160,255' : '160,215,255'; const pg = g.createRadialGradient(q.x, q.y, 0, q.x, q.y, 14); pg.addColorStop(0, `rgba(${col},${fa})`); pg.addColorStop(1, `rgba(${col},0)`); g.fillStyle = pg; g.beginPath(); g.arc(q.x, q.y, 14, 0, 6.283); g.fill(); g.fillStyle = `rgba(255,255,255,${a})`; g.beginPath(); g.arc(q.x, q.y, 2.6, 0, 6.283); g.fill(); }
   for (const d of G.debris){ const q = P([d.a, d.r]); g.save(); g.translate(q.x, q.y); g.rotate(d.rot); g.fillStyle = '#8a8580'; g.beginPath(); g.moveTo(-d.s, -d.s * .4); g.lineTo(-d.s * .2, -d.s); g.lineTo(d.s, -d.s * .2); g.lineTo(d.s * .5, d.s * .8); g.lineTo(-d.s * .7, d.s * .6); g.closePath(); g.fill(); g.restore(); }
   /* the satellite, with its link beam to the ground */
   const me = P([G.th, G.r]), ground = P([G.th, 1]);
@@ -753,6 +789,8 @@ function loop(now){
   }
   G.fx = G.fx.filter(f => { f.t += dt; g.strokeStyle = f.c; g.globalAlpha = 1 - f.t / .6; g.lineWidth = 2; g.beginPath(); g.arc(f.x, f.y, 6 + f.t * 60, 0, 6.283); g.stroke(); g.globalAlpha = 1; return f.t < .6; });
   g.setTransform(devicePixelRatio || 1, 0, 0, devicePixelRatio || 1, 0, 0);
+  if (G.eclipse > 0 && G.state === 'play'){ const sp = P([G.th, G.r]), ea = Math.min(1, G.eclipse, 5.5 - G.eclipse + .01) ; const dk = g.createRadialGradient(sp.x, sp.y, 40, sp.x, sp.y, 170); dk.addColorStop(0, 'rgba(0,0,0,0)'); dk.addColorStop(1, `rgba(0,0,0,${.94 * Math.min(1, ea * 2)})`); g.fillStyle = dk; g.fillRect(0, 0, W, H); }
+  if (G.storm > 0 && G.state === 'play'){ g.fillStyle = `rgba(180,60,255,${.08 + Math.random() * .06})`; g.fillRect(0, 0, W, H); }
   if (G.flash > 0){ G.flash = Math.max(0, G.flash - rdt * 2.2); g.fillStyle = `rgba(255,30,30,${G.flash * .45})`; g.fillRect(0, 0, W, H); }
   if (G.edge > 0){ G.edge = Math.max(0, G.edge - rdt * 2); const eg2 = g.createRadialGradient(cx, cy, Math.min(W, H) * .35, cx, cy, Math.hypot(W, H) * .6); eg2.addColorStop(0, 'rgba(255,255,255,0)'); eg2.addColorStop(1, `rgba(255,255,255,${G.edge * .35})`); g.fillStyle = eg2; g.fillRect(0, 0, W, H); }
   if (G.banner){ G.banner.a -= rdt; g.globalAlpha = Math.max(0, Math.min(1, G.banner.a)); g.fillStyle = '#f1f0ec'; g.font = `500 ${Math.max(28, Re * .28)}px "EB Garamond",serif`; g.textAlign = 'center'; g.fillText(G.banner.t, cx, cy - Re * 1.45); g.globalAlpha = 1; if (G.banner.a <= 0) G.banner = null; }
@@ -760,7 +798,7 @@ function loop(now){
 }
 function over(){
   G.state = 'over'; SFX.gOver(); haptic([200, 80, 300]);
-  const nb = G.data > G.best; if (nb){ G.best = G.data; try { localStorage.setItem('jsRelayBest', G.best); } catch (_) {} $g('gBest').textContent = G.best + ' MB'; }
+  const nb = G.data > G.best; if (nb){ G.best = G.data; try { localStorage.setItem('jsRelayBest', G.best); } catch (_) {} $g('gBest').textContent = G.best + ' MB'; geoLine(); }
   showCard('Link lost.', `You relayed ${G.data} MB${nb && G.data ? ', a new best' : ''}.`, G.data >= 400 ? 'The network salutes you.' : 'The network is waiting for you.', 'Tap to fly again');
 }
 const gDown = e => { if (e.target.id === 'gX') return; e.preventDefault(); if (G.state !== 'play'){ if (G.state === 'over' && performance.now() - (G.overAt || 0) < 600) return; start(); } G.hold = true; };
