@@ -127,7 +127,7 @@ main{z-index:1}
 <div id="game" role="dialog" aria-label="JuliaSpace Relay game"><canvas id="gc"></canvas>
   <div class="hud"><span>Data <b id="gData">0 MB</b></span><span>Altitude <b id="gAlt">550 km</b></span><span>Shields <b id="gLife">●●●</b></span><span>Best <b id="gBest">0 MB</b></span></div>
   <div class="card" id="gCard"><div><h3 id="gTitle">JuliaSpace Relay</h3><p id="gText">You fly the last satellite in a low-Earth-orbit network. Catch the blue data packets to keep the world connected, and dodge the debris.</p><p id="gHow">Hold to climb. Let go to sink. Lower orbits fly faster.</p><p class="go" id="gGo">Tap to launch</p></div></div>
-  <button class="x" id="gX" aria-label="Close the game">×</button></div>
+  <button class="x" id="gX" aria-label="Close the game">×</button><label id="hapL" style="position:absolute;left:-200px;top:0;opacity:0" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label></div>
 <div id="dead" role="dialog" aria-label="Destroyed"><div id="deadIn"><h2 id="deadH">You destroyed me.</h2><div class="ask"><p id="deadP">Say sorry.</p><input id="sorry" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" aria-label="Your apology"></div></div></div>
 <main>
   <button class="mark" id="mark" aria-label="JuliaSpace. Play the intro again">
@@ -459,9 +459,85 @@ function impact(n, spread, len, w){
   }
 }
 function setLevel(c, on){ document.body.classList.toggle(c, on); }
+/* ---- sound for the rage mode, all synthesized ---- */
+const SFX = (() => {
+  let ac = null, out = null, nb = null, drone = null;
+  const ok = () => {
+    try {
+      if (!ac){ ac = actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+        const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 6;
+        out = ac.createGain(); out.gain.value = .9; out.connect(comp).connect(ac.destination);
+        nb = ac.createBuffer(1, ac.sampleRate * 1.5, ac.sampleRate); const d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+      if (ac.state === 'suspended') ac.resume();
+      return true;
+    } catch (_) { return false; }
+  };
+  const env = (node, t, peak, a, dcy) => { const g = ac.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(.0001, t + a + dcy); node.connect(g).connect(out); return g; };
+  const noise = (t, dur, type, f, q, peak, dcy) => { const s = ac.createBufferSource(); s.buffer = nb; s.playbackRate.value = .8 + Math.random() * .6; const fl = ac.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; s.connect(fl); env(fl, t, peak, .002, dcy); s.start(t, Math.random()); s.stop(t + dur); };
+  const tone = (t, type, f, peak, dcy, f2) => { const o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dcy); env(o, t, peak, .003, dcy); o.start(t); o.stop(t + dcy + .05); };
+  function crackSnd(v){ const t = ac.currentTime; noise(t, .25, 'highpass', 1800 + Math.random() * 2500, .7, .35 * v, .09 + v * .12); noise(t, .15, 'bandpass', 600 + Math.random() * 600, 1.5, .25 * v, .05); tone(t, 'square', 2400 + Math.random() * 1600, .05 * v, .03); }
+  function tinkle(v, n){ const t = ac.currentTime; for (let i = 0; i < n; i++) tone(t + .03 + Math.random() * .35, 'sine', 2500 + Math.random() * 4500, .06 * v, .15 + Math.random() * .3); }
+  function thud(v){ const t = ac.currentTime; tone(t, 'sine', 110, .6 * v, .35, 38); noise(t, .3, 'lowpass', 300, .5, .4 * v, .25); }
+  function clang(v){ const t = ac.currentTime, b = 180 + Math.random() * 260; [1, 2.76, 5.4, 8.93].forEach((m, i) => tone(t, 'sine', b * m, .14 * v / (i + 1), .9 + Math.random() * .6)); }
+  function glitch(v){ const t = ac.currentTime; for (let i = 0; i < 5; i++){ const tt = t + i * (.025 + Math.random() * .04); tone(tt, Math.random() < .5 ? 'square' : 'sawtooth', 80 + Math.random() * 1600, .09 * v, .03 + Math.random() * .05); } noise(t, .2, 'bandpass', 3000 + Math.random() * 4000, 8, .2 * v, .12); }
+  function heart(v){ const t = ac.currentTime; tone(t, 'sine', 62, .7 * v, .16, 40); tone(t + .22, 'sine', 55, .5 * v, .2, 36); }
+  function droneOn(level){
+    if (!drone){
+      const g = ac.createGain(); g.gain.value = 0; g.connect(out);
+      const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 600; lp.connect(g);
+      const o1 = ac.createOscillator(), o2 = ac.createOscillator(), o3 = ac.createOscillator(), wg = ac.createGain();
+      o1.type = o2.type = 'sawtooth'; o1.frequency.value = 55; o2.frequency.value = 58.3; o1.connect(lp); o2.connect(lp);
+      o3.type = 'sine'; o3.frequency.value = 7200; wg.gain.value = 0; o3.connect(wg).connect(g);
+      const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 6; lg.gain.value = 0; lfo.connect(lg).connect(g.gain);
+      [o1, o2, o3, lfo].forEach(o => o.start());
+      drone = {g, lp, o1, o2, wg, lg, lfo, all: [o1, o2, o3, lfo]};
+    }
+    const t = ac.currentTime, k = Math.max(0, (level - 40) / 60);
+    drone.g.gain.setTargetAtTime(.04 + k * .22, t, .4);
+    drone.o1.frequency.setTargetAtTime(55 + k * 70, t, .6); drone.o2.frequency.setTargetAtTime(58.3 + k * 82, t, .6);
+    drone.lp.frequency.setTargetAtTime(500 + k * 2600, t, .5);
+    drone.wg.gain.setTargetAtTime(level > 75 ? .015 + (level - 75) * .0016 : 0, t, .8);
+    drone.lg.gain.setTargetAtTime(level > 60 ? .03 + k * .08 : 0, t, .5); drone.lfo.frequency.setTargetAtTime(4 + k * 9, t, .5);
+  }
+  function droneOff(fade){ if (!drone) return; const d = drone; drone = null; const t = ac.currentTime; d.g.gain.cancelScheduledValues(t); d.g.gain.setTargetAtTime(0, t, fade); setTimeout(() => d.all.forEach(o => { try { o.stop(); } catch (_) {} }), fade * 6000); }
+  return {
+    hit(n){
+      if (still || !ok()) return;
+      const v = Math.min(1, .12 + n / 100 * .9);
+      crackSnd(v);
+      if (n >= 5) tinkle(v, 1 + (n / 20 | 0));
+      if (n % 5 === 0) thud(v);
+      if (n >= 30 && Math.random() < .25 + n / 300) clang(v);
+      if (n >= 50 && Math.random() < .2 + n / 250) glitch(v);
+      if (n >= 70 && n % 3 === 0) heart(v);
+      if (n >= 40) droneOn(n);
+    },
+    calm(){ if (ac) droneOff(.8); },
+    shatter(){
+      if (!ok()) return; const t = ac.currentTime;
+      noise(t, 1.5, 'highpass', 900, .5, 1, 1.1); noise(t, 1, 'lowpass', 400, .7, .9, .8); tone(t, 'sine', 90, 1, 1.2, 28);
+      for (let i = 0; i < 26; i++) tone(t + .05 + Math.random() * 1.4, 'sine', 2000 + Math.random() * 6000, .1, .2 + Math.random() * .4);
+      droneOff(.05);
+    },
+    gCatch(n){ if (!ok()) return; const t = ac.currentTime, f = 660 * Math.pow(1.0595, Math.min(14, n)); tone(t, 'sine', f, .16, .25); tone(t + .06, 'sine', f * 1.5, .1, .3); },
+    gCrash(){ if (!ok()) return; const t = ac.currentTime; tone(t, 'sine', 95, 1, .5, 30); noise(t, .6, 'lowpass', 900, .8, .9, .45); noise(t, .3, 'highpass', 2500, .7, .5, .2); tone(t, 'square', 140, .15, .25, 60); },
+    gWhoosh(){ if (!ok()) return; const t = ac.currentTime; const s = ac.createBufferSource(); s.buffer = nb; const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2; f.frequency.setValueAtTime(400, t); f.frequency.exponentialRampToValueAtTime(3000, t + .35); s.connect(f); env(f, t, .35, .08, .3); s.start(t); s.stop(t + .5); },
+    gThrust(on){ if (!ac) return; if (!this._th){ const s = ac.createBufferSource(); s.buffer = nb; s.loop = true; const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 380; const g = ac.createGain(); g.gain.value = 0; s.connect(f).connect(g).connect(out); s.start(); this._th = g; }
+      this._th.gain.setTargetAtTime(on ? .22 : 0, ac.currentTime, .06); },
+    gLevel(){ if (!ok()) return; const t = ac.currentTime; [392, 523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(t + i * .09, 'triangle', f, .12, .5)); },
+    gLaunch(){ if (!ok()) return; const t = ac.currentTime; tone(t, 'sine', 120, .3, .8, 480); noise(t, .8, 'bandpass', 1200, 1, .25, .6); },
+    gOver(){ if (!ok()) return; const t = ac.currentTime; [392, 349.23, 293.66, 196].forEach((f, i) => tone(t + i * .28, 'sine', f, .2, .7)); if (this._th) this._th.gain.setTargetAtTime(0, t, .05); },
+    chime(){ if (!ok()) return; const t = ac.currentTime; [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(t + i * .18, 'sine', f, .12, 1.8)); },
+    laser(on){ if (!ok()) return; const t = ac.currentTime;
+      if (on){ const o = ac.createOscillator(), g = ac.createGain(), lf = ac.createOscillator(), lg = ac.createGain(); o.type = 'sawtooth'; o.frequency.value = 1400; lf.frequency.value = 37; lg.gain.value = 120; lf.connect(lg).connect(o.frequency);
+        g.gain.value = 0; g.gain.linearRampToValueAtTime(.025, t + .2); const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2600; f.Q.value = 3; o.connect(f).connect(g).connect(out); o.start(); lf.start(); this._l = [o, lf, g]; }
+      else if (this._l){ const [o, lf, g] = this._l; g.gain.setTargetAtTime(0, t, .1); setTimeout(() => { o.stop(); lf.stop(); }, 600); this._l = null; } },
+    ignite(){ if (!ok()) return; const t = ac.currentTime; noise(t, 1.5, 'lowpass', 700, .6, .35, 2.2); tone(t, 'sine', 70, .25, 2.4, 140); }
+  };
+})();
 function calm(){
   if (destroyed) return;
-  hits = 0; cracks.classList.add('fade'); rageEl.style.opacity = 0; say.classList.remove('on'); document.getElementById('bruise').firstChild.style.opacity = 0; document.getElementById('bruise').style.setProperty('--b', '0px');
+  SFX.calm(); hits = 0; cracks.classList.add('fade'); rageEl.style.opacity = 0; say.classList.remove('on'); document.getElementById('bruise').firstChild.style.opacity = 0; document.getElementById('bruise').style.setProperty('--b', '0px');
   ['a2','a3','a4','a5','a6'].forEach(c => setLevel(c, false));
   chars.forEach(c => { c.style.transition = 'transform 1.2s cubic-bezier(.5,0,.2,1)'; c.style.transform = ''; });
   setTimeout(() => { if (!hits){ cracks.innerHTML = ''; cracks.classList.remove('fade'); } }, 1600);
@@ -477,7 +553,7 @@ function press(x, y){
 function hit(x, y){
   if (destroyed) return;
   if (x != null){ px = x; py = y; } else { const r = word.getBoundingClientRect(); px = r.left + r.width / 2; py = r.top + r.height / 2; }
-  hits++; press(px, py);
+  hits++; press(px, py); SFX.hit(hits);
   if (hits > 5 && hits % 5 && hits < 100) crack(px, py, 25 + hits * 1.6, .7 + hits / 120); clearTimeout(calmT); calmT = setTimeout(calm, 6000); cracks.classList.remove('fade');
   if (hits >= 5){ mainEl.classList.remove('jolt'); void mainEl.offsetWidth; mainEl.classList.add('jolt'); }
   if (hits === 5) impact(1, .02, 70, 1.3);
@@ -496,7 +572,7 @@ function hit(x, y){
   if (hits >= 100) destroy();
 }
 function destroy(){
-  destroyed = true; clearTimeout(calmT); say.classList.remove('on'); document.getElementById('bruise').firstChild.style.opacity = 0;
+  destroyed = true; clearTimeout(calmT); say.classList.remove('on'); SFX.shatter(); document.getElementById('bruise').firstChild.style.opacity = 0;
   chars.forEach(c => { c.style.transition = 'transform 1.4s cubic-bezier(.6,0,1,.5)'; c.style.transform = `translateY(${innerHeight}px) rotate(${(Math.random() - .5) * 240}deg)`; });
   dot.classList.remove('on');
   sorryIn.value = ''; deadP.textContent = 'Say sorry.'; tries = 0;
@@ -515,7 +591,7 @@ sorryIn.addEventListener('keydown', e => {
   else { deadP.classList.add('fade'); setTimeout(() => { deadP.textContent = NOPE[tries++ % NOPE.length]; deadP.classList.remove('fade'); }, 350); sorryIn.select(); }
 });
 function forgiven(){
-  sorryIn.blur(); deadP.classList.add('fade');
+  sorryIn.blur(); deadP.classList.add('fade'); SFX.chime();
   setTimeout(() => { deadH.textContent = 'Apology accepted.'; deadP.textContent = 'Let me pull myself together\u2026'; deadP.classList.remove('fade'); sorryIn.style.visibility = 'hidden'; }, 400);
   setTimeout(rebuild, 3500);
 }
@@ -529,7 +605,7 @@ function rebuild(){
         glass = 'M318 46C338 47 360 51 376 56L334 55C326 54.5 320 50 318 46Z';
   const bay = document.createElement('div'); bay.id = 'bay';
   bay.innerHTML = `<svg viewBox="-70 -4 490 110" aria-hidden="true">
-    <defs><clipPath id="engClip"><rect id="engRect" x="146" y="36" width="0" height="34"/></clipPath></defs>
+    <defs><clipPath id="engClip"><rect id="engRect" x="146" y="36" width="0" height="34"/></clipPath><clipPath id="hotClip"><rect id="hotRect" x="146" y="36" width="0" height="34"/></clipPath><filter id="redGlow" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="1.1" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
     <path class="bp flame" d="M36 52C10 54-30 57-60 59C-30 61 10 64 36 66Z" fill="url(#plume)" style="opacity:0"/>
     <g class="bp" id="bNoz" style="opacity:0;transform:translateX(-26px)"><rect x="28" y="50" width="14" height="9" rx="2" fill="url(#nozzle)"/><rect x="28" y="60" width="14" height="9" rx="2" fill="url(#nozzle)"/></g>
     <g class="bp" id="bFin" style="opacity:0;transform:scaleY(0);transform-origin:96px 46px"><path d="${fin}" fill="url(#fin)" stroke="#a9afb7" stroke-width=".7"/><path d="M66 46C72 32 84 16 98 9H102C90 17 80 32 74 45Z" fill="#1b1d20"/></g>
@@ -537,7 +613,10 @@ function rebuild(){
     <g class="bp" id="bBelly" style="opacity:0;transform:translateY(16px)"><path d="M38 66C150 64 300 64 406 60C380 68 330 76 260 78H40C37 75 37 70 38 66Z" fill="url(#belly)"/><path d="${wing}" fill="url(#belly)"/></g>
     <g class="bp" id="bGlass" style="opacity:0"><path d="${glass}" fill="url(#glass)"/><path d="M322 47.2C334 48 344 49.6 352 51.4" stroke="#fff" stroke-opacity=".5" stroke-width=".8" fill="none"/><path d="M120 42V64M300 41.5V64" stroke="#c2c7cd" stroke-width=".6"/></g>
     <g clip-path="url(#engClip)"><text x="224" y="60.2" text-anchor="middle" font-family="'EB Garamond',Garamond,serif" font-weight="600" font-size="18" fill="#fff" opacity=".9">JuliaSpace.</text><use href="#logo"/></g>
-    <circle id="laser" r="1.3" fill="#fff6d8" style="opacity:0;filter:drop-shadow(0 0 2px #ffb347) drop-shadow(0 0 5px #ff7a1a)"/>
+    <g id="hot" clip-path="url(#hotClip)" filter="url(#redGlow)" style="transition:opacity 2.2s ease"><text x="224" y="60.2" text-anchor="middle" font-family="'EB Garamond',Garamond,serif" font-weight="600" font-size="18" fill="#ff2414">JuliaSpace.</text></g>
+    <line id="beam" x1="0" y1="-40" x2="0" y2="0" stroke="#ff1a1a" stroke-width="1.2" stroke-linecap="round" style="opacity:0;filter:drop-shadow(0 0 2px #ff0000) drop-shadow(0 0 6px #ff3030)"/>
+    <g id="sparks"></g>
+    <circle id="laser" r="2.4" fill="#fff" style="opacity:0;filter:drop-shadow(0 0 3px #ff0000) drop-shadow(0 0 8px #ff2a2a) drop-shadow(0 0 16px #ff5a3a)"/>
     <g id="bWire" fill="none" stroke="var(--soft)" stroke-width=".55" style="transition:opacity 1.6s ease">
       ${[hull, fin, wing, glass, 'M28 50h14v9H28zM28 60h14v9H28z'].map((d, i) => `<path d="${d}" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1" style="transition:stroke-dashoffset 3.6s ease-in-out ${i * .35}s"/>`).join('')}
     </g>
@@ -556,12 +635,20 @@ function rebuild(){
     cap('Installing the cockpit…'); show('bGlass'); await wait(2400 * pace);
     cap('Mounting the engines…'); show('bNoz'); await wait(2400 * pace); $('bWire').style.opacity = 0;
     cap('Engraving the name…'); await wait(700);
-    const rect = $('engRect'), laser = $('laser'), T = 5200 * pace || 1; laser.style.opacity = 1;
-    await new Promise(res => { let t0 = 0; const st = now => { if (!t0) t0 = now; const k = Math.min(1, (now - t0) / T), x = 146 + 132 * k;
-      rect.setAttribute('width', 132 * k); laser.setAttribute('cx', x); laser.setAttribute('cy', 46 + Math.random() * 17);
+    const rect = $('engRect'), hotR = $('hotRect'), laser = $('laser'), beam = $('beam'), sparks = $('sparks'), T = 6500 * pace || 1;
+    laser.style.opacity = 1; beam.style.opacity = .9; SFX.laser(true);
+    await new Promise(res => { let t0 = 0; const st = now => { if (!t0) t0 = now; const k = Math.min(1, (now - t0) / T), x = 146 + 132 * k, y = 44 + Math.random() * 20;
+      rect.setAttribute('width', 132 * k); hotR.setAttribute('x', Math.max(146, x - 22)); hotR.setAttribute('width', Math.min(22, x - 146));
+      laser.setAttribute('cx', x); laser.setAttribute('cy', y); laser.setAttribute('r', 2 + Math.random() * 1.2);
+      beam.setAttribute('x1', x + 40); beam.setAttribute('x2', x); beam.setAttribute('y2', y);
+      if (Math.random() < .7){ const sp = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); const a = Math.random() * 6.283, v = 4 + Math.random() * 10;
+        sp.setAttribute('cx', x); sp.setAttribute('cy', y); sp.setAttribute('r', .6 + Math.random() * .6); sp.setAttribute('fill', Math.random() < .5 ? '#ff3b1f' : '#ffb347');
+        sp.style.transition = 'transform .5s ease-out, opacity .5s ease-out'; sparks.appendChild(sp);
+        requestAnimationFrame(() => { sp.style.transform = `translate(${Math.cos(a) * v}px,${Math.sin(a) * v + 4}px)`; sp.style.opacity = 0; }); setTimeout(() => sp.remove(), 550); }
       if (k < 1) requestAnimationFrame(st); else res(); }; requestAnimationFrame(st); });
-    laser.style.opacity = 0; await wait(1200 * pace);
-    cap('Ignition.'); bay.querySelector('.flame').style.opacity = 1; await wait(2400 * pace);
+    laser.style.opacity = 0; beam.style.opacity = 0; SFX.laser(false);
+    hotR.setAttribute('x', 146); hotR.setAttribute('width', 132); await wait(60); $('hot').style.opacity = 0; await wait(2200 * pace);
+    cap('Ignition.'); bay.querySelector('.flame').style.opacity = 1; SFX.ignite(); await wait(2400 * pace);
     cap(''); bay.classList.add('go'); await wait(2800 * pace);
     bay.remove(); deadH.textContent = 'You destroyed me.'; sorryIn.style.visibility = ''; deadIn.style.opacity = ''; dead.style.transition = '';
     destroyed = false; busy = false; info.classList.add('on'); intro();
@@ -598,15 +685,17 @@ const gEl = document.getElementById('game'), gc = document.getElementById('gc'),
 const G = {on: false, state: 'title', hold: false, best: 0};
 try { G.best = +localStorage.getItem('jsRelayBest') || 0; } catch (_) {}
 const $g = id => document.getElementById(id);
+/* haptics: real vibration on Android; on iPhone, Safari only allows a tiny tick via a hidden switch */
+function haptic(p){ try { if (navigator.vibrate && navigator.vibrate(p)) return; const n = Array.isArray(p) ? Math.ceil(p.length / 2) : 1, l = $g('hapL'); for (let i = 0; i < n; i++) setTimeout(() => l.click(), i * 70); } catch (_) {} }
 function openGame(){
   if (G.on || destroyed) return;
   G.on = true; gEl.classList.add('on'); G.state = 'title'; showCard('JuliaSpace Relay', 'You fly the last satellite in a low-Earth-orbit network. Catch the blue data packets to keep the world connected, and dodge the debris.', 'Hold to climb. Let go to sink. Lower orbits fly faster.', 'Tap to launch');
   $g('gBest').textContent = G.best + ' MB'; resetGame(); requestAnimationFrame(loop);
 }
-function closeGame(){ G.on = false; gEl.classList.remove('on'); }
+function closeGame(){ G.on = false; gEl.classList.remove('on'); SFX.gThrust(false); }
 function showCard(t, p, h, go){ $g('gTitle').textContent = t; $g('gText').textContent = p; $g('gHow').textContent = h; $g('gGo').textContent = go; gCard.style.display = ''; }
 function resetGame(){
-  Object.assign(G, {th: -Math.PI / 2, r: 0, vr: 0, data: 0, lives: 3, lvl: 1, packets: [], debris: [], fx: [], inv: 0, shake: 0, t: 0, spawnP: 0, spawnD: 1.5, stars: Array.from({length: 160}, () => [Math.random(), Math.random(), Math.random() * 1.2 + .2])});
+  Object.assign(G, {stop: 0, flash: 0, punch: 0, edge: 0, combo: 0, banner: null, th: -Math.PI / 2, r: 0, vr: 0, data: 0, lives: 3, lvl: 1, packets: [], debris: [], fx: [], inv: 0, shake: 0, t: 0, spawnP: 0, spawnD: 1.5, stars: Array.from({length: 160}, () => [Math.random(), Math.random(), Math.random() * 1.2 + .2])});
   G.r = 1.55; hud();
 }
 function hud(){
@@ -614,11 +703,12 @@ function hud(){
   $g('gAlt').textContent = Math.round((G.r - 1) * 1150 + 160) + ' km';
   $g('gLife').textContent = '●'.repeat(G.lives) + '○'.repeat(Math.max(0, 3 - G.lives));
 }
-function start(){ resetGame(); G.state = 'play'; gCard.style.display = 'none'; }
+function start(){ resetGame(); G.state = 'play'; gCard.style.display = 'none'; SFX.gLaunch(); haptic(30); }
 let gLast = 0;
 function loop(now){
   if (!G.on) return;
-  const dt = Math.min(.05, gLast ? (now - gLast) / 1000 : 0); gLast = now;
+  let dt = Math.min(.05, gLast ? (now - gLast) / 1000 : 0); gLast = now; const rdt = dt;
+  if (G.stop > 0){ G.stop -= rdt; dt = 0; }
   const W = innerWidth, H = innerHeight, g = fit(gc), cx = W / 2, cy = H / 2, Re = Math.min(W, H) * .2;
   const rMin = 1.18, rMax = 2.25, P = r => ({x: cx + Math.cos(r[0]) * r[1] * Re, y: cy + Math.sin(r[0]) * r[1] * Re});
   if (G.state === 'play'){
@@ -629,13 +719,15 @@ function loop(now){
     G.spawnP -= dt; if (G.spawnP <= 0){ G.spawnP = 1.1 - Math.min(.5, G.lvl * .05); G.packets.push({a: G.th + .9 + Math.random() * 2.2, r: rMin + .05 + Math.random() * (rMax - rMin - .1), life: 7}); }
     G.spawnD -= dt; if (G.spawnD <= 0){ G.spawnD = Math.max(.7, 2.6 - G.lvl * .25); G.debris.push({a: G.th + 1.6 + Math.random() * 2.5, r: rMin + Math.random() * (rMax - rMin), w: -(.25 + Math.random() * .35 + G.lvl * .04), s: 5 + Math.random() * 7, rot: Math.random() * 6}); }
     const me = P([G.th, G.r]);
-    G.packets = G.packets.filter(k => { k.life -= dt; const q = P([k.a, k.r]); if (Math.hypot(q.x - me.x, q.y - me.y) < 18){ G.data += 8; G.fx.push({x: q.x, y: q.y, t: 0, c: '#7cc4ff'}); if (G.data % 80 === 0) G.lvl++; try { navigator.vibrate && navigator.vibrate(8); } catch (_) {} hud(); return false; } return k.life > 0; });
+    G.packets = G.packets.filter(k => { k.life -= dt; const q = P([k.a, k.r]); if (Math.hypot(q.x - me.x, q.y - me.y) < 18){ G.data += 8; G.combo++; SFX.gCatch(G.combo); G.fx.push({x: q.x, y: q.y, t: 0, c: '#7cc4ff'}); if (G.data % 80 === 0){ G.lvl++; SFX.gLevel(); G.banner = {t: 'Level ' + G.lvl, a: 1.8}; haptic([20, 40, 20]); } else haptic(8); hud(); return false; } return k.life > 0; });
     G.inv = Math.max(0, G.inv - dt);
-    G.debris = G.debris.filter(d => { d.a += d.w * dt; d.rot += dt * 2; const q = P([d.a, d.r]); if (!G.inv && Math.hypot(q.x - me.x, q.y - me.y) < d.s + 8){ G.lives--; G.inv = 1.5; G.shake = .4; G.fx.push({x: me.x, y: me.y, t: 0, c: '#ff5a5a'}); try { navigator.vibrate && navigator.vibrate([40, 30, 60]); } catch (_) {} hud(); if (G.lives <= 0) over(); return false; } return d.a > G.th - 4; });
+    G.debris = G.debris.filter(d => { d.a += d.w * dt; d.rot += dt * 2; const q = P([d.a, d.r]); if (!G.inv && Math.hypot(q.x - me.x, q.y - me.y) < d.s + 8){ G.lives--; G.inv = 1.5; G.shake = .8; G.stop = .16; G.flash = 1; G.punch = 1; G.combo = 0; G.fx.push({x: me.x, y: me.y, t: 0, c: '#ff5a5a'}); SFX.gCrash(); haptic([90, 40, 160, 40, 60]); hud(); if (G.lives <= 0) over(); return false; } if (!d.near && !G.inv && Math.hypot(q.x - me.x, q.y - me.y) < d.s + 36){ d.near = true; SFX.gWhoosh(); haptic(12); G.edge = .7; } return d.a > G.th - 4; });
     hud();
   }
+  SFX.gThrust(G.hold && G.state === 'play');
   /* draw */
   g.fillStyle = '#05070b'; g.fillRect(0, 0, W, H);
+  if (G.punch > 0){ G.punch = Math.max(0, G.punch - rdt * 4); const z = 1 + G.punch * .07; g.translate(cx, cy); g.scale(z, z); g.translate(-cx, -cy); }
   if (G.shake > 0){ G.shake -= dt; g.translate((Math.random() - .5) * 12 * G.shake, (Math.random() - .5) * 12 * G.shake); }
   for (const [x, y, s] of G.stars){ g.globalAlpha = .25 + s * .4; g.fillStyle = '#fff'; g.fillRect(x * W, y * H, s, s); }
   g.globalAlpha = 1;
@@ -660,10 +752,14 @@ function loop(now){
     g.restore();
   }
   G.fx = G.fx.filter(f => { f.t += dt; g.strokeStyle = f.c; g.globalAlpha = 1 - f.t / .6; g.lineWidth = 2; g.beginPath(); g.arc(f.x, f.y, 6 + f.t * 60, 0, 6.283); g.stroke(); g.globalAlpha = 1; return f.t < .6; });
+  g.setTransform(devicePixelRatio || 1, 0, 0, devicePixelRatio || 1, 0, 0);
+  if (G.flash > 0){ G.flash = Math.max(0, G.flash - rdt * 2.2); g.fillStyle = `rgba(255,30,30,${G.flash * .45})`; g.fillRect(0, 0, W, H); }
+  if (G.edge > 0){ G.edge = Math.max(0, G.edge - rdt * 2); const eg2 = g.createRadialGradient(cx, cy, Math.min(W, H) * .35, cx, cy, Math.hypot(W, H) * .6); eg2.addColorStop(0, 'rgba(255,255,255,0)'); eg2.addColorStop(1, `rgba(255,255,255,${G.edge * .35})`); g.fillStyle = eg2; g.fillRect(0, 0, W, H); }
+  if (G.banner){ G.banner.a -= rdt; g.globalAlpha = Math.max(0, Math.min(1, G.banner.a)); g.fillStyle = '#f1f0ec'; g.font = `500 ${Math.max(28, Re * .28)}px "EB Garamond",serif`; g.textAlign = 'center'; g.fillText(G.banner.t, cx, cy - Re * 1.45); g.globalAlpha = 1; if (G.banner.a <= 0) G.banner = null; }
   requestAnimationFrame(loop);
 }
 function over(){
-  G.state = 'over';
+  G.state = 'over'; SFX.gOver(); haptic([200, 80, 300]);
   const nb = G.data > G.best; if (nb){ G.best = G.data; try { localStorage.setItem('jsRelayBest', G.best); } catch (_) {} $g('gBest').textContent = G.best + ' MB'; }
   showCard('Link lost.', `You relayed ${G.data} MB${nb && G.data ? ', a new best' : ''}.`, G.data >= 400 ? 'The network salutes you.' : 'The network is waiting for you.', 'Tap to fly again');
 }
